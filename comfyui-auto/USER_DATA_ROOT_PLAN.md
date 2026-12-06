@@ -65,7 +65,7 @@ None.
 - Ticket: #3
 - Done 2026-12-06: pytest tests → 231 passed (9 new in test_userdata.py). Dev server on :7872 with a scratch root, in Chromium: the gallery listed 2 images from `<root>/iguana_studio/gallery/`, thumbnails loaded from `data/thumbs/`, the viewer opened, 0 console errors, no failed requests. The full `tests/smoke.py` wasn't run (D-8).
 
-### [ ] S-2: `run-podman.sh` mounts the root and moves existing outputs once
+### [x] S-2: `run-podman.sh` mounts the root and moves existing outputs once
 - Files: `run-podman.sh`, a test running it with a fake `podman` on `PATH`.
 - Values: D-5, D-6.
 - Check: with a fake podman and a tmp `JOTUNHEIM_USER_ROOT`: the run arguments carry the mount
@@ -73,6 +73,7 @@ None.
   `.thumbs` is gone; a second run moves nothing.
 - Needs: S-1.
 - Ticket: #4
+- Done 2026-12-06: pytest tests → 236 passed (5 new in test_run_podman.py, the real script with a fake podman): mount and variable passed, `~/jotunheimPress` by default, only the root created, media moved and `.thumbs` gone, a second run moves nothing, a clash stays and is named, non-media files stay.
 
 ### [ ] S-3: The docs say where your images are
 - Files: `README.md`, `comfyui-auto/CLAUDE.md`, `docs/wiki/` pages that name `outputs/`.

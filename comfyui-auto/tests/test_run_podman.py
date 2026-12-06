@@ -1,0 +1,110 @@
+"""run-podman.sh mounts the user data root and moves old outputs once (USER_DATA_ROOT_PLAN.md S-2).
+
+Runs the real script from a copy, with a fake `podman` on PATH that records `podman run`.
+"""
+
+import os
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "run-podman.sh"
+
+FAKE_PODMAN = """#!/usr/bin/env bash
+case "$1 $2" in
+  "image exists") exit 0 ;;
+  "container exists") exit 1 ;;
+  "network exists") exit 0 ;;
+esac
+if [ "$1" = run ]; then printf '%s\\n' "$@" > "$FAKE_LOG"; fi
+exit 0
+"""
+
+
+@pytest.fixture
+def env(tmp_path):
+    app = tmp_path / "comfyui-auto"
+    app.mkdir()
+    shutil.copy(SCRIPT, app / "run-podman.sh")
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    fake = bin_ / "podman"
+    fake.write_text(FAKE_PODMAN)
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    root = tmp_path / "jp"
+    e = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(tmp_path / "home"),
+         "JOTUNHEIM_USER_ROOT": str(root), "FAKE_LOG": str(tmp_path / "run.args")}
+    return app, root, e, tmp_path / "run.args"
+
+
+def run(app, e):
+    return subprocess.run(["bash", str(app / "run-podman.sh")], env=e, capture_output=True,
+                          text=True, timeout=60)
+
+
+def test_mounts_the_root_and_passes_the_variable(env):
+    app, root, e, log = env
+    r = run(app, e)
+    assert r.returncode == 0, r.stderr
+    args = log.read_text().splitlines()
+    assert f"{root}:/root/jotunheimPress:z" in args
+    assert "JOTUNHEIM_USER_ROOT=/root/jotunheimPress" in args
+    assert not any("/app/outputs" in a for a in args)
+    assert root.is_dir()
+    assert not (root / "iguana_studio").exists()        # the gallery is the app's to make
+    assert not (app / "outputs").exists()
+
+
+def test_default_root_is_home(env):
+    app, root, e, log = env
+    del e["JOTUNHEIM_USER_ROOT"]
+    assert run(app, e).returncode == 0
+    home_root = Path(e["HOME"]) / "jotunheimPress"
+    assert f"{home_root}:/root/jotunheimPress:z" in log.read_text().splitlines()
+
+
+def test_old_outputs_move_once(env):
+    app, root, e, _ = env
+    out = app / "outputs"
+    (out / ".thumbs").mkdir(parents=True)
+    (out / ".thumbs" / "a.png.webp").write_bytes(b"t")
+    (out / "a.png").write_bytes(b"a")
+    (out / "clip.MP4").write_bytes(b"v")
+    gallery = root / "iguana_studio" / "gallery"
+    r = run(app, e)
+    assert r.returncode == 0, r.stderr
+    assert sorted(p.name for p in gallery.iterdir()) == ["a.png", "clip.MP4"]
+    assert not out.exists()
+    assert "Moved 2 file(s)" in r.stdout
+    r2 = run(app, e)
+    assert "Moved" not in r2.stdout
+
+
+def test_a_clash_stays_and_is_named(env):
+    app, root, e, _ = env
+    gallery = root / "iguana_studio" / "gallery"
+    gallery.mkdir(parents=True)
+    (gallery / "a.png").write_bytes(b"new")
+    out = app / "outputs"
+    out.mkdir()
+    (out / "a.png").write_bytes(b"old")
+    (out / "b.png").write_bytes(b"b")
+    r = run(app, e)
+    assert r.returncode == 0, r.stderr
+    assert (gallery / "a.png").read_bytes() == b"new"
+    assert (out / "a.png").read_bytes() == b"old"
+    assert (gallery / "b.png").exists()
+    assert "outputs/a.png not moved" in r.stderr
+
+
+def test_non_media_files_stay(env):
+    app, root, e, _ = env
+    out = app / "outputs"
+    out.mkdir()
+    (out / "notes.txt").write_text("x")
+    assert run(app, e).returncode == 0
+    assert (out / "notes.txt").exists()
+    assert not (root / "iguana_studio").exists()

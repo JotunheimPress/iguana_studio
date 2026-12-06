@@ -11,7 +11,7 @@ The full notes, with the reasons and measurements behind each choice, are in
 |---|---|---|
 | Iguana Studio | Podman container `iguana` on network `ai-net` | `http://localhost:7862` |
 | ComfyUI | its own container on `ai-net` (AI Ecosystem's) | `comfyui:8188`, by name on `ai-net` |
-| `outputs/` | bind mount of `comfyui-auto/outputs/` | `/app/outputs` |
+| the gallery | bind mount of the user data root (`~/jotunheimPress`) | `/root/jotunheimPress`, `JOTUNHEIM_USER_ROOT`; files in `iguana_studio/gallery/` |
 | `data/` | bind mount of `comfyui-auto/data/` | `/app/data` |
 
 `comfyui:8188` resolves only on `ai-net`, so joining that network is required.
@@ -60,7 +60,7 @@ browser, plus one stylesheet.
 | GET | `/api/health` | `{"ok": true}`, for the container healthcheck and `stack status` |
 | POST | `/upload` | Source images, one per request, images only, up to 40 MB → ids |
 | GET | `/outputs/{file}` | One generated file |
-| GET | `/thumbs/{file}` | A 280 px WebP gallery thumbnail, made once and cached in `outputs/.thumbs/` |
+| GET | `/thumbs/{file}` | A 280 px WebP gallery thumbnail, made once and cached in `data/thumbs/` |
 | GET | `/debug/nodes` | Every node class ComfyUI knows |
 | POST | `/debug/workflow` | Build a graph and return it without queueing it |
 
@@ -79,7 +79,7 @@ browser, plus one stylesheet.
    It ends itself after `IGUANA_STREAM_BUDGET` seconds and the page reconnects, which is how a
    30-minute video gets past pytincture's 300 s stream limit. The job id is in `sessionStorage`,
    so a reload reconnects too.
-5. When it finishes, `client.py` downloads the outputs into `outputs/`, thumbnails are made in
+5. When it finishes, `client.py` downloads the outputs into the gallery folder, thumbnails are made in
    the background, and uploaded sources are deleted.
 
 If the websocket can't be had, or drops, the job falls back to polling ComfyUI's `/history`.
@@ -94,6 +94,6 @@ It is never queued twice. Jobs live in memory only, one thread each, with no que
   your browser.
 - **File names.** Outputs and deletes strip any directory part and accept only media suffixes.
   Uploads are named by the server (`up-<hex>.<ext>`); BFF calls accept only ids of that shape, and
-  `from_output` only names of images already in `outputs/`.
+  `from_output` only names of images already in the gallery.
 - **No markup injection.** The gallery's menus are built from escaped `data-` attributes read by
   delegated listeners, never inline handlers.

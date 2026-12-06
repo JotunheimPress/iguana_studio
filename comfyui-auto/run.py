@@ -28,10 +28,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 import client
+import userdata
 from workflows import text2img, img2img, video
 from workflows.defaults import default_size
 
-OUTPUT_DIR = Path(__file__).parent / "outputs"
 
 
 def resolve_size(args) -> tuple[int, int]:
@@ -58,8 +58,8 @@ def cmd_text2img(args):
         sampler=args.sampler,
     )
     print(f"Model: {args.checkpoint} @ {width}x{height}")
-    paths = client.run_workflow(workflow, save_dir=OUTPUT_DIR)
-    print(f"\nDone! {len(paths)} image(s) saved to: {OUTPUT_DIR.resolve()}")
+    paths = client.run_workflow(workflow, save_dir=userdata.ensure_gallery())
+    print(f"\nDone! {len(paths)} image(s) saved to: {userdata.gallery_dir()}")
 
 
 def cmd_img2img(args):
@@ -80,8 +80,8 @@ def cmd_img2img(args):
         seed=args.seed,
     )
     print(f"Model: {args.checkpoint}")
-    paths = client.run_workflow(workflow, save_dir=OUTPUT_DIR)
-    print(f"\nDone! {len(paths)} image(s) saved to: {OUTPUT_DIR.resolve()}")
+    paths = client.run_workflow(workflow, save_dir=userdata.ensure_gallery())
+    print(f"\nDone! {len(paths)} image(s) saved to: {userdata.gallery_dir()}")
 
 
 def cmd_video(args):
@@ -108,8 +108,8 @@ def cmd_video(args):
 
     # Matches the web app's VIDEO_TIMEOUT: a long clip that finished but got reported as
     # a timeout would burn the GPU time and throw the result away.
-    paths = client.run_workflow(workflow, save_dir=OUTPUT_DIR, timeout=1800)
-    print(f"\nDone! {len(paths)} video(s) saved to: {OUTPUT_DIR.resolve()}")
+    paths = client.run_workflow(workflow, save_dir=userdata.ensure_gallery(), timeout=1800)
+    print(f"\nDone! {len(paths)} video(s) saved to: {userdata.gallery_dir()}")
 
 
 def main():

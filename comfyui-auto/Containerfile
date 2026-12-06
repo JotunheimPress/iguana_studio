@@ -63,13 +63,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY --from=wapyt-wheels /wheels/server/ /tmp/wapyt/
 RUN pip install --no-cache-dir /tmp/wapyt/wapyt-*.whl && rm -rf /tmp/wapyt
 
-COPY client.py server.py service.py run.py ./
+COPY client.py server.py service.py run.py userdata.py ./
 COPY workflows/ ./workflows/
 COPY services/ ./services/
 COPY appcode/ ./appcode/
 COPY --from=wapyt-wheels /wheels/browser/wapyt-99.99.99-py3-none-any.whl appcode/
 
-RUN mkdir -p /app/outputs /app/temp /app/data
+RUN mkdir -p /app/temp /app/data
 
 # ComfyUI by name on ai-net. IGUANA_HOST=0.0.0.0 is the bind INSIDE the container; the
 # port is published on all interfaces (run-podman.sh). There is no login, but the Host

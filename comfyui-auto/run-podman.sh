@@ -40,7 +40,36 @@ if podman container exists "$CONTAINER"; then
   podman rm -f "$CONTAINER"
 fi
 
-mkdir -p "$SCRIPT_DIR/outputs" "$SCRIPT_DIR/data"
+mkdir -p "$SCRIPT_DIR/data"
+
+# Your images and videos live in the JotunheimPress user data root, not in this repo:
+# <root>/iguana_studio/gallery/ (userdata.py). The stack passes JOTUNHEIM_USER_ROOT; run by
+# hand it is ~/jotunheimPress. Only the root is made here (podman can't mount a missing
+# folder); the app makes the gallery on its first save.
+USER_ROOT="${JOTUNHEIM_USER_ROOT:-$HOME/jotunheimPress}"
+mkdir -p "$USER_ROOT"
+GALLERY="$USER_ROOT/iguana_studio/gallery"
+
+# Once: what an older version left in outputs/ moves to the gallery. A name already there
+# stays in outputs/ and is named, never overwritten. Thumbnails are remade in data/thumbs/.
+OLD="$SCRIPT_DIR/outputs"
+if [[ -d "$OLD" ]]; then
+  moved=0; kept=()
+  shopt -s nullglob nocaseglob
+  for f in "$OLD"/*.{png,jpg,jpeg,gif,webp,mp4}; do
+    [[ -f "$f" ]] || continue
+    mkdir -p "$GALLERY"
+    if [[ -e "$GALLERY/$(basename "$f")" ]]; then kept+=("$(basename "$f")"); continue; fi
+    mv -n "$f" "$GALLERY/" && moved=$((moved + 1))
+  done
+  shopt -u nullglob nocaseglob
+  rm -rf "$OLD/.thumbs"
+  [[ "$moved" -gt 0 ]] && echo "==> Moved $moved file(s) from outputs/ to $GALLERY"
+  for k in "${kept[@]}"; do
+    echo "!!  outputs/$k not moved: $GALLERY already has a file by that name" >&2
+  done
+  rmdir "$OLD" 2>/dev/null || true
+fi
 
 # Join ai-net: ComfyUI is a container on it now, reached by name at comfyui:8188.
 # Required now, not optional: comfyui:8188 only resolves on this network.
@@ -69,7 +98,8 @@ podman run -d \
   -e PORT=7862 \
   -e IGUANA_HOST=0.0.0.0 \
   -e "IGUANA_ALLOWED_HOSTS=${HOSTS}" \
-  -v "$SCRIPT_DIR/outputs:/app/outputs:z" \
+  -v "$USER_ROOT:/root/jotunheimPress:z" \
+  -e JOTUNHEIM_USER_ROOT=/root/jotunheimPress \
   -v "$SCRIPT_DIR/data:/app/data:z" \
   "$IMAGE"
 

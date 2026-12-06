@@ -88,12 +88,12 @@ class Studio:
         return {"ok": True, "job_id": job_id}
 
     def from_output(self, name: str) -> dict:
-        """An upload id for an image already in outputs/ (gallery → Refine/Edit/Animate)."""
+        """An upload id for an image already in the gallery (gallery → Refine/Edit/Animate)."""
         import service
 
         upload_id = service.upload_from_output(str(name or ""))
         if upload_id is None:
-            return {"ok": False, "error": f"{name}: not an image in outputs/ (deleted?)"}
+            return {"ok": False, "error": f"{name}: not an image in the gallery (deleted?)"}
         return {"ok": True, "id": upload_id}
 
     def job(self, job_id: str) -> dict:

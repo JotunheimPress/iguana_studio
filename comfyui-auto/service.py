@@ -56,19 +56,19 @@ def upload_path(upload_id: str) -> Path | None:
 
 
 def upload_from_output(name: str) -> str | None:
-    """Copy outputs/<name> into temp/ as an upload id, or None if it isn't a usable image.
+    """Copy the gallery's <name> into temp/ as an upload id, or None if it isn't a usable image.
 
     "Send to Refine/Edit/Animate" from the gallery uses this, so a job never reads
-    outputs/ directly: jobs DELETE their source when they finish, and that must be a copy.
-    The name is reduced to a basename and must be an image already in outputs/.
+    the gallery directly: jobs DELETE their source when they finish, and that must be a copy.
+    The name is reduced to a basename and must be an image already in the gallery.
     """
     import shutil
 
-    from services.jobs import OUTPUT_DIR
+    import userdata
 
     if not name or name != Path(name).name:
         return None
-    src = OUTPUT_DIR / name
+    src = userdata.gallery_dir() / name
     suffix = src.suffix.lower()
     if suffix not in (".png", ".jpg", ".jpeg", ".webp") or not src.is_file():
         return None

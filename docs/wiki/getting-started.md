@@ -54,12 +54,17 @@ What it keeps, and where:
 
 | What | Where |
 |---|---|
-| Generated images and videos | `comfyui-auto/outputs/` (thumbnails in `outputs/.thumbs/`) |
+| Generated images and videos | `~/jotunheimPress/iguana_studio/gallery/`, made on the first save |
+| Gallery thumbnails | `comfyui-auto/data/thumbs/` |
 | Saved prompts | `comfyui-auto/data/saved-prompts.json` |
 | Your current settings | the browser's local storage |
 | Uploaded source images | `comfyui-auto/temp/`, deleted when the job ends |
 
-`outputs/` and `data/` are kept out of git, so updating the app never touches them.
+Your gallery is in `~/jotunheimPress`, the folder every JotunheimPress app keeps your files in,
+so updating or removing the app never touches it. Set `JOTUNHEIM_USER_ROOT` to keep it somewhere
+else; the AI Ecosystem stack sets it for you. `data/` is kept out of git. Images an older version
+left in `comfyui-auto/outputs/` move to the gallery the next time `run-podman.sh` starts it; a
+name already in the gallery is left where it is and named.
 
 ## From other devices
 

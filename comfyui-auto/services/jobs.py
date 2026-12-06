@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Optional
 
 import client
+import userdata
 from workflows import text2img, img2img, video, pulid, kontext
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-OUTPUT_DIR = BASE_DIR / "outputs"
 
 # A 121-frame WAN clip runs well past the 600 s client default, and a job that finished
 # but got reported as a timeout is the worst of both outcomes — it burned the GPU time and
@@ -99,7 +99,7 @@ def _run(
             job["progress"] = {"value": int(value), "max": int(maximum)}
 
         timeout = VIDEO_TIMEOUT if task in VIDEO_TASKS else 600
-        paths = client.run_workflow(workflow, save_dir=OUTPUT_DIR, timeout=timeout,
+        paths = client.run_workflow(workflow, save_dir=userdata.ensure_gallery(), timeout=timeout,
                                     on_progress=on_progress)
         JOBS[job_id].update(status="done", files=[p.name for p in paths])
         # The gallery's tiles for these, made now rather than on first view (server.warm_thumbs).

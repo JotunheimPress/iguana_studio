@@ -28,7 +28,7 @@ card. If the text model is loaded too, they don't fit.
 ## Jobs disappeared after a restart
 
 Jobs are kept in memory only. Restarting the container loses running and finished jobs; the
-files already written to `outputs/` stay.
+files already saved to your gallery stay.
 
 ## The model ignores my style words
 

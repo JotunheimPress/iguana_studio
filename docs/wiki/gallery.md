@@ -32,7 +32,8 @@ Refine, Edit and Animate aren't offered on videos.
 
 ## The gallery
 
-The gallery strip under the results opens into a grid of everything in `outputs/`, newest
+The gallery strip under the results opens into a grid of everything in your gallery folder
+(`~/jotunheimPress/iguana_studio/gallery/`), newest
 first, filling the whole workspace. It loads only the tiles in view, using small thumbnails, so
 thousands of images scroll smoothly. Generating, or picking a source from it, closes it again.
 
@@ -58,5 +59,5 @@ controls and can't be zoomed.
 
 ## Deleting
 
-Delete removes the file (and its thumbnail) from `outputs/`, from the gallery and from the
+Delete removes the file (and its thumbnail) from your gallery folder, from the gallery and from the
 results at once. It can't be undone.

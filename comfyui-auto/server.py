@@ -21,20 +21,20 @@ from fastapi.responses import FileResponse
 
 sys.path.insert(0, str(Path(__file__).parent))
 import client
+import userdata
 from workflows import text2img
 from workflows.defaults import base_of
 
 app = FastAPI(title="Iguana Studio")
 
 BASE_DIR   = Path(__file__).parent
-OUTPUT_DIR = BASE_DIR / "outputs"
 TEMP_DIR   = BASE_DIR / "temp"
-# Durable app data (bind-mounted like outputs/, so it survives a rebuild). Not outputs/:
-# that folder is the gallery, and a settings file has no business sitting in it.
+# Durable app data (bind-mounted, so it survives a rebuild): saved prompts and the gallery's
+# thumbnail cache. The gallery itself is the user's: userdata.gallery_dir(), under
+# ~/jotunheimPress/iguana_studio/gallery/, created on the first save, never at start.
 DATA_DIR   = BASE_DIR / "data"
 PROMPTS_FILE = DATA_DIR / "saved-prompts.json"
 
-OUTPUT_DIR.mkdir(exist_ok=True)
 TEMP_DIR.mkdir(exist_ok=True)
 DATA_DIR.mkdir(exist_ok=True)
 
@@ -132,9 +132,12 @@ async def debug_workflow(
 
 
 def gallery():
-    """Return all output files sorted newest-first."""
+    """Return all output files sorted newest-first. A gallery not made yet is empty."""
     files = []
-    for p in OUTPUT_DIR.iterdir():
+    d = userdata.gallery_dir()
+    if not d.is_dir():
+        return files
+    for p in d.iterdir():
         if p.is_file() and p.suffix.lower() in MEDIA_SUFFIXES:
             files.append({"name": p.name, "mtime": p.stat().st_mtime, "size": p.stat().st_size})
     files.sort(key=lambda x: x["mtime"], reverse=True)
@@ -145,11 +148,11 @@ def gallery():
 # Gallery tiles are 140 px; the outputs are 1024 px+ PNGs. Decoding those to draw tiles was
 # the whole cost of the gallery's scroll stutter (PYTINCTURE_PLAN.md Phase 4: with image
 # loads blocked both pages held 60 fps). So tiles load a small WebP, made on first request
-# and cached next to the originals in outputs/.thumbs/ (hidden; gallery() lists files with a
-# media suffix only). It survives rebuilds because outputs/ is a volume. Rebuilt when the
+# and cached in data/thumbs/: a cache, not the user's files, so not in their gallery folder.
+# It survives rebuilds because data/ is a volume. Rebuilt when the
 # source is newer; deleted with it. Videos keep their <video preload=metadata> tiles — the
 # image has no ffmpeg, and those only fetch metadata anyway.
-THUMB_DIR = OUTPUT_DIR / ".thumbs"
+THUMB_DIR = DATA_DIR / "thumbs"
 THUMB_PX = 280                  # short side: sharp at 2x on a 140 px cover-cropped tile
 THUMB_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
@@ -160,8 +163,8 @@ def _thumb_file(src: Path) -> Path:
 
 def thumb_path(filename: str) -> Path | None:
     """The cached thumbnail for an output image, made if missing or stale; None if the name
-    isn't an image in outputs/. Raises if the image can't be decoded."""
-    src = OUTPUT_DIR / Path(filename).name
+    isn't an image in the gallery. Raises if the image can't be decoded."""
+    src = userdata.gallery_dir() / Path(filename).name
     if src.suffix.lower() not in THUMB_SUFFIXES or not src.is_file():
         return None
     dst = _thumb_file(src)
@@ -172,7 +175,7 @@ def thumb_path(filename: str) -> Path | None:
         pass                                            # not made yet
     from PIL import Image
 
-    THUMB_DIR.mkdir(exist_ok=True)
+    THUMB_DIR.mkdir(parents=True, exist_ok=True)
     with Image.open(src) as im:
         im.draft("RGB", (THUMB_PX, THUMB_PX))           # JPEG: decode at reduced size
         im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
@@ -201,7 +204,7 @@ def warm_thumbs(names=None) -> int:
     made = 0
     for name in names:
         try:
-            src = OUTPUT_DIR / Path(name).name
+            src = userdata.gallery_dir() / Path(name).name
             dst = _thumb_file(src)
             if src.suffix.lower() in THUMB_SUFFIXES and (
                     not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime):
@@ -219,7 +222,7 @@ def get_thumb(filename: str, v: str = ""):
     try:
         path = thumb_path(filename)
     except Exception:  # noqa: BLE001 - corrupt/odd image: the tile still shows something
-        path = OUTPUT_DIR / Path(filename).name
+        path = userdata.gallery_dir() / Path(filename).name
         if not path.is_file():
             path = None
         else:
@@ -232,8 +235,8 @@ def get_thumb(filename: str, v: str = ""):
 
 @app.get("/outputs/{filename}")
 def get_output(filename: str):
-    # Prevent path traversal — only serve files directly in outputs/
-    path = OUTPUT_DIR / Path(filename).name
+    # Prevent path traversal — only serve files directly in the gallery folder
+    path = userdata.gallery_dir() / Path(filename).name
     if not path.exists():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(path)
@@ -242,8 +245,8 @@ def get_output(filename: str):
 def delete_output(filename: str):
     """Delete one generated file. Irreversible — there is no trash."""
     # Same Path(filename).name guard as the GET: strip any directory part so a
-    # crafted name can't reach outside outputs/.
-    path = OUTPUT_DIR / Path(filename).name
+    # crafted name can't reach outside the gallery folder.
+    path = userdata.gallery_dir() / Path(filename).name
     # Only ever delete generated media, never anything else that lands in here.
     if path.suffix.lower() not in MEDIA_SUFFIXES:
         raise HTTPException(status_code=400, detail="Not a generated media file")

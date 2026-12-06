@@ -180,7 +180,7 @@ class GalleryView:
         if not any(it.get("name") == name for it in self.items):
             await self.load()
         if not any(it.get("name") == name for it in self.items):
-            toast(f"{name} is no longer in outputs/.", kind="error")
+            toast(f"{name} is no longer in the gallery.", kind="error")
             return
         self.viewer.open(name)
 
@@ -224,7 +224,7 @@ class GalleryView:
 
     async def delete(self, name: str, on_removed) -> None:
         if not await message.confirm(
-                f"Delete {name}?\n\nThis removes the file from outputs/ for good — there is no undo.",
+                f"Delete {name}?\n\nThis removes the file from your gallery folder for good — there is no undo.",
                 title="Delete output", ok_text="Delete", danger=True):
             return
         r = await GalleryApi().delete_async(name)

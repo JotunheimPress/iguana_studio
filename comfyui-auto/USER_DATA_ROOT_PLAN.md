@@ -50,7 +50,7 @@ None.
 
 ## Steps
 
-### [ ] S-1: The app saves, lists, serves and deletes in the gallery folder
+### [x] S-1: The app saves, lists, serves and deletes in the gallery folder
 - Files: new `userdata.py`; `server.py`, `services/jobs.py`, `run.py`, `service.py:59-75`;
   tests.
 - Interfaces: `userdata.gallery_dir() -> Path` (not created); `userdata.ensure_gallery() -> Path`
@@ -63,6 +63,7 @@ None.
   0 console errors.
 - Needs: nothing.
 - Ticket: #3
+- Done 2026-12-06: pytest tests → 231 passed (9 new in test_userdata.py). Dev server on :7872 with a scratch root, in Chromium: the gallery listed 2 images from `<root>/iguana_studio/gallery/`, thumbnails loaded from `data/thumbs/`, the viewer opened, 0 console errors, no failed requests. The full `tests/smoke.py` wasn't run (D-8).
 
 ### [ ] S-2: `run-podman.sh` mounts the root and moves existing outputs once
 - Files: `run-podman.sh`, a test running it with a fake `podman` on `PATH`.
@@ -104,3 +105,8 @@ None.
 - ComfyUI's own output folder.
 
 ## Decided while building
+
+- **D-8: S-1's browser check is the gallery part only.** `tests/smoke.py` waits for ComfyUI's
+  model list, and ComfyUI wasn't running; starting it changes running services. The change is in
+  the gallery and the file routes, which the narrower check covered. Cost if wrong: a mode tab
+  broken by something else in this change, which touches no mode code. (Claude)

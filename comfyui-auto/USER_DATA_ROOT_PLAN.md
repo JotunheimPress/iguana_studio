@@ -83,13 +83,14 @@ None.
 - Ticket: #5
 - Done 2026-12-06: README, `comfyui-auto/CLAUDE.md` and the wiki (getting-started, gallery, architecture, troubleshooting) name the gallery folder; `grep -rn 'outputs/' README.md docs comfyui-auto/CLAUDE.md` leaves only the `/outputs/{f}` URL, the container fallback and the one-time move. `JOTUNHEIM_USER_ROOT` added to both variable tables.
 
-### [ ] S-4: This machine runs it (moves your 6 images: ask first)
+### [x] S-4: This machine runs it (moves your 6 images: ask first)
 - Release v1.1.0, then `stack frontend update iguana_studio` and `stack iguana_studio`.
 - Check: the 6 images are in `~/jotunheimPress/iguana_studio/gallery/`, the gallery shows
   them, a new generation lands there, `comfyui-auto/outputs/` is gone.
 - Undo: move the files back into `comfyui-auto/outputs/` and install v1.0.1.
 - Needs: S-1 to S-3 merged.
 - Ticket: #6
+- Done 2026-12-06: released v1.1.0; `stack frontend update iguana_studio` (now at a70f8c8) rebuilt the image and `stack restart iguana_studio` started it. The 6 images are in `~/jotunheimPress/iguana_studio/gallery/` with matching SHA-256s, `comfyui-auto/outputs/` is gone, the container mounts the root with `JOTUNHEIM_USER_ROOT` set, and in Chromium the live gallery shows all 6 with thumbnails, 0 console errors. Not checked: a new generation landing there (it would load a model on the GPU beside KoboldCPP); the job path is covered by `test_userdata.py`.
 
 ## Likely failures
 

@@ -72,7 +72,10 @@ podman logs -f iguana
 ```
 
 The container joins the `ai-net` network and reaches ComfyUI at `comfyui:8188`. Generated files
-go to `comfyui-auto/outputs/` and saved prompts to `comfyui-auto/data/`; both are kept out of git.
+go to `~/jotunheimPress/iguana_studio/gallery/`, the folder every JotunheimPress app keeps your
+files in (`JOTUNHEIM_USER_ROOT` moves it; the stack sets it). Saved prompts go to
+`comfyui-auto/data/`. Neither is in git, and removing the app keeps your gallery. Images from
+an older version, in `comfyui-auto/outputs/`, move to the gallery the next time it starts.
 
 ### On your network
 
@@ -90,6 +93,7 @@ reaching it through your browser. `run-podman.sh` works those out at start, and
 | `COMFY_PORT` | `8188` | ComfyUI's port |
 | `PORT` | `7862` | The port the GUI listens on |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Extra host names the GUI answers to |
+| `JOTUNHEIM_USER_ROOT` | `~/jotunheimPress` | Where your files go; the gallery is `iguana_studio/gallery/` in it |
 
 ## CLI
 

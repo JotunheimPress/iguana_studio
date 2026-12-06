@@ -22,8 +22,8 @@ reality disagree, that's called out explicitly under [Known broken / stale](#kno
 | **iguana GUI** | Podman container `iguana` on network `ai-net` | host `http://localhost:7862` |
 | **ComfyUI** | Podman container `comfyui` on network `ai-net` | `comfyui:8188` (from inside `ai-net`) |
 | ComfyUI data | bind mounts from `<ecosystem>/ComfyUI/` (AI Ecosystem's ComfyUI state) | `/data/{models,custom_nodes,input,output,user}` |
-| `outputs/` | bind mount from the repo dir | `/app/outputs` |
-| `data/` | bind mount from the repo dir (gitignored) | `/app/data` — `saved-prompts.json` |
+| the gallery | the user data root `~/jotunheimPress` (`JOTUNHEIM_USER_ROOT`), bind-mounted | `/root/jotunheimPress`; files in `iguana_studio/gallery/` (`userdata.py`) |
+| `data/` | bind mount from the repo dir (gitignored) | `/app/data` — `saved-prompts.json`, `thumbs/` |
 
 ComfyUI is a **container on `ai-net`**, not host networking — `comfyui:8188` only resolves on
 that network, so joining `ai-net` is required, not optional. (`host.containers.internal` was the
@@ -61,6 +61,7 @@ The old `venv/` (Python 3.12) only ran the classic page and can be deleted.
 | `PORT` | `7862` | Port the GUI binds |
 | `IGUANA_HOST` | `0.0.0.0` in the container, `127.0.0.1` on the host | Bind address. The container is published on **all interfaces** with no login: Iguana is a local tool for whoever installs it, so any device on the LAN opens `http://<host>.local:7862`. |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Host names the GUI answers to besides loopback; anything else gets 400. This blocks DNS rebinding (a web page pointing its own name at this machine to drive the GUI from the user's browser). `run-podman.sh` sets it to `<host>`, `<host>.local`, `iguana` and the machine's IPv4 addresses, plus any names you export in `IGUANA_ALLOWED_HOSTS`. A new LAN address needs a re-run. No wildcards. |
+| `JOTUNHEIM_USER_ROOT` | `/root/jotunheimPress` (the mount); `~/jotunheimPress` on the host | The user data root; the gallery is `<root>/iguana_studio/gallery/`. Unset in a container: `outputs/`, as before |
 | `IGUANA_STREAM_BUDGET` | `240` | Seconds a progress stream runs before it hands over to a fresh one (pytincture caps streams at 300 s). |
 
 The startup banner derives its printed URL from the same `PORT` value it binds, so the two can't
@@ -94,7 +95,8 @@ comfyui-auto/
 │   ├── pulid.py         # person from reference photos (PuLID-FLUX, Person mode)
 │   ├── kontext.py       # Flux Kontext instruction editing (Edit mode)
 │   └── video.py         # WAN 2.2 image→video + text→video
-├── outputs/             # generated files (volume-mounted, gitignored); .thumbs/ = gallery WebPs
+├── userdata.py          # where the gallery is: <root>/iguana_studio/gallery (USER_DATA_ROOT_PLAN.md)
+├── outputs/             # the gallery only in a container with no JOTUNHEIM_USER_ROOT; run-podman.sh moves an old one
 ├── data/                # saved-prompts.json (volume-mounted, gitignored)
 ├── temp/                # uploads (up-<hex>.png), deleted after each job / swept after 1 h
 ├── Containerfile        # python:3.13-slim amd64 + wapyt wheel stages, HEALTHCHECK /api/health
@@ -139,7 +141,7 @@ What changed on purpose (details in `PYTINCTURE_PLAN.md`):
 
 **Gallery thumbnails** (`server.thumb_path` / `get_thumb` / `warm_thumbs`): tiles load a 280 px
 WebP (short side, for the 140 px cover-cropped tile; ~7.5 KB vs a ~1.1 MB PNG), made on first
-request and cached in `outputs/.thumbs/` (hidden from the gallery listing; survives rebuilds;
+request and cached in `data/thumbs/` (a cache, kept out of the user's gallery; survives rebuilds;
 rebuilt when the source is newer; deleted with it). `warm_thumbs()` runs once in the background
 at start and for each job's outputs as it finishes, because on-demand is ~126 ms each and a
 first fling through 2,000 uncached tiles queued 1,400 of them behind the ones in view.
@@ -770,7 +772,7 @@ Plain HTTP (everything else is BFF — `/iguana/bff-docs` lists those):
 | GET | `/api/health` | `{"ok": true}` — `stack status`, the container HEALTHCHECK |
 | POST | `/upload` | Multipart `files` → `{"ids": [...]}` in `temp/`; ≤ 40 MB each, images only |
 | GET | `/outputs/{filename}` | Serves one generated file |
-| GET | `/thumbs/{filename}?v=<mtime>` | Gallery tile: 280 px WebP of an output image, cached in `outputs/.thumbs/`; immutable-cacheable with `v` |
+| GET | `/thumbs/{filename}?v=<mtime>` | Gallery tile: 280 px WebP of an output image, cached in `data/thumbs/`; immutable-cacheable with `v` |
 | GET | `/debug/nodes` | Every node class ComfyUI knows — useful for the breakage above |
 | POST | `/debug/workflow` | Dry-run a graph and return the JSON without queueing |
 
@@ -790,7 +792,7 @@ BFF: `Studio` (`checkpoints`, `loras`, `comfy_status`, `generate(task, fields, u
   `Path(filename).name` to strip any directory part. Delete additionally refuses anything outside
   `MEDIA_SUFFIXES`, the same set `server.gallery()` lists by. Uploads are named by the server
   (`up-<hex>.<ext>`); the BFF only accepts ids matching that pattern, and `from_output()` only
-  basenames of images already in `outputs/`.
+  basenames of images already in the gallery.
 - **Uploads are ephemeral** — temp files are unlinked in the job's `finally` block.
 - **Per-model defaults are a UX affordance, not a constraint** — switching checkpoint overwrites
   the steps/cfg/resolution boxes, and for FLUX relabels CFG → Guidance and hides the negative

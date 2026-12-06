@@ -75,12 +75,13 @@ None.
 - Ticket: #4
 - Done 2026-12-06: pytest tests → 236 passed (5 new in test_run_podman.py, the real script with a fake podman): mount and variable passed, `~/jotunheimPress` by default, only the root created, media moved and `.thumbs` gone, a second run moves nothing, a clash stays and is named, non-media files stay.
 
-### [ ] S-3: The docs say where your images are
+### [x] S-3: The docs say where your images are
 - Files: `README.md`, `comfyui-auto/CLAUDE.md`, `docs/wiki/` pages that name `outputs/`.
 - Check: `grep -rn 'outputs/' README.md docs comfyui-auto/CLAUDE.md` names only the
   fallback and the URL.
 - Needs: S-1, S-2.
 - Ticket: #5
+- Done 2026-12-06: README, `comfyui-auto/CLAUDE.md` and the wiki (getting-started, gallery, architecture, troubleshooting) name the gallery folder; `grep -rn 'outputs/' README.md docs comfyui-auto/CLAUDE.md` leaves only the `/outputs/{f}` URL, the container fallback and the one-time move. `JOTUNHEIM_USER_ROOT` added to both variable tables.
 
 ### [ ] S-4: This machine runs it (moves your 6 images: ask first)
 - Release v1.1.0, then `stack frontend update iguana_studio` and `stack iguana_studio`.

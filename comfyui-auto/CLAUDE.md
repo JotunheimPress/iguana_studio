@@ -74,14 +74,15 @@ comfyui-auto/
 ├── server.py            # server-side functions the BFFs call + GET /outputs/{f}, /debug/*
 ├── services/
 │   ├── jobs.py          # job table, threads, params_for(), progress view/ETA (was in server.py)
-│   └── models.py        # per-checkpoint recommended steps/CFG/size (was the page's CKPT_CONFIGS)
+│   ├── models.py        # per-checkpoint recommended steps/CFG/size (was the page's CKPT_CONFIGS)
+│   └── meta.py          # each output's saved settings: <gallery>/.meta/<file>.json
 ├── appcode/             # pytincture modules_path — the page
 │   ├── iguana.py        #   shell: top bar, layout, mode tabs, generate/upload, wiring
 │   ├── ui/              #   browser-only modules (see "The pytincture page")
 │   ├── bff/             #   studio.py (models, jobs, progress stream) · prompts.py · gallery.py
 │   ├── static/iguana.css#   served at /istatic
 │   └── wapyt-*.whl      #   the BROWSER's wapyt (git-ignored; dev_wheel.sh / the Containerfile)
-├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · test_cancel.py · smoke.py (Playwright)
+├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · test_cancel.py · test_meta.py · smoke.py (Playwright)
 ├── run.py               # CLI alternative (text2img / img2img / video only)
 ├── client.py            # ComfyUI API client: queue, poll /history, download /view
 ├── workflows/
@@ -792,6 +793,47 @@ status **`cancelled`** — its own status, not `error` — and the card reads "C
 - `jobs.view()` adds `cancelling` (asked, not yet ended) and hides `prompt_id` / `cancel`;
   a reload mid-cancel therefore shows "Cancelling…" too.
 
+## Saved settings + Reuse settings
+
+Every output is saved with what made it, and **Reuse settings** ("⋯" menu on a result or a
+gallery tile, and a button in the viewer) puts that back: the mode, the prompt rail, the
+mode's controls and the LoRA stack. Results and the viewer show it as one line —
+`model · size · steps · CFG · seed` (`ui/common.py` `settings_line()`).
+
+- **One record per output: `<gallery>/.meta/<file>.json`** (`services/meta.py`), written by
+  `jobs._save_settings()` when the job finishes, images and videos alike. It lives in the
+  user's gallery folder, not in `data/` with the thumbnails: a thumbnail can be made again,
+  an image's settings cannot. `.meta` is a folder and `server.gallery()` lists files only, so
+  it never shows as an output. `delete_output()` removes the record with the file.
+- **A record** is `{v, task, created, settings, ui}`. `settings` is what the server ran with,
+  only the fields that task uses (`TASK_FIELDS`). `ui` is the page's own control values:
+  `{mode, values: {element id: value}, loras}`. As with saved prompts, **the page decides
+  which ids exist**; the server only bounds sizes (`clean_ui()`), and drops what is the
+  wrong shape instead of refusing the job.
+- **The random seed is picked once, in `jobs.settle_seed()`**, called by `Studio.generate()`
+  before the graph is built — so the seed a job ran with is known and saved. The builders
+  keep their own `-1` handling for `run.py`. The record keeps both: `settings.seed` is the
+  seed used, `ui.values["g-seed"]` is the box as it stood (`-1`). Reuse puts the *used* seed
+  in the box, because the point is to get that image again.
+- **Saving the record never fails a job.** A write error is logged and the output just has
+  no Reuse action.
+- **The finished job carries its record** (`job["meta"]`), so the result card needs no
+  second request. The gallery listing carries a `meta` flag per item (one directory listing,
+  `meta.names()`), which is what shows or hides the action; the record itself is read on
+  demand (`Gallery.meta(name)`).
+- **Reuse** is `Iguana.reuse()`: `Sidebar.apply()`, `Panels.apply()`, `LoraStack.apply()`.
+  `Panels.apply()` runs `_apply_ui` only — `_apply_config` would stamp the model's
+  recommended numbers over the saved ones. A model or option that is no longer offered
+  leaves that control as it is and says so; a missing LoRA is kept and flagged, as always.
+  It asks first if it would replace a different, non-empty prompt (the saved-prompt rule;
+  for Edit and Animate, their own box).
+- **Not restored: source images and reference photos.** Uploads are deleted after each job.
+  The toast says so for Refine, Edit, Animate and Person.
+- **Outputs from before this have no record** and no Reuse action. Their PNGs do carry
+  ComfyUI's graph, but that is the graph, not the form, and videos carry nothing; no backfill.
+- Edit and Animate are restored from their own boxes (`k-instruction`, `v-motion`); the
+  sidebar is not saved for them, since they don't use it.
+
 ## API endpoints
 | Method | Path | Purpose |
 |---|---|---|
@@ -809,7 +851,7 @@ Plain HTTP (everything else is BFF — `/iguana/bff-docs` lists those):
 
 BFF: `Studio` (`checkpoints`, `loras`, `comfy_status`, `generate(task, fields, upload_ids)`,
 `from_output`, `job`, `cancel`, `follow` — the stream), `Prompts` (`all`, `save`, `delete`), `Gallery`
-(`items`, `delete`). `generate()` coerces numbers itself (no `Form()` anymore).
+(`items`, `meta`, `delete`). `generate()` also takes `ui`, the page's control values. `generate()` coerces numbers itself (no `Form()` anymore).
 
 ## Key design decisions
 - **The page streams; `client.py` uses a websocket.** The page follows a job over

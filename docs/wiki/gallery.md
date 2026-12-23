@@ -16,7 +16,8 @@ time limit on a single connection.
 ## Results
 
 Finished images and videos appear under the controls and in the gallery. Click one to open
-it full screen.
+it full screen. Under each result is a line with what made it: the model, the size, the
+steps, the CFG or guidance, and the seed that was used (also when the seed box said `-1`).
 
 Every result and gallery tile has a **"⋯" menu**:
 
@@ -26,9 +27,32 @@ Every result and gallery tile has a **"⋯" menu**:
 | Refine | Opens Refine with this image as the source |
 | Edit | Opens Edit with this image as the source |
 | Animate | Opens Animate with this image as the source |
+| Reuse settings | Puts back the prompt and settings this was made with |
 | Delete | Deletes the file, after a confirm |
 
 Refine, Edit and Animate aren't offered on videos.
+
+## Reuse settings
+
+Every image and video is saved with the settings that made it. **Reuse settings** switches to
+the mode it came from and puts back:
+
+- the prompt box and the dropdowns (for Edit and Animate, their instruction or motion box),
+- the mode's controls: model, size, steps, CFG and the rest,
+- the LoRA stack,
+- the **seed that was used**, in place of `-1`, so Generate makes the same image again. Set
+  the seed back to `-1` for a new variation.
+
+If the sidebar holds a different prompt, it asks before replacing it.
+
+What it can't put back:
+
+- **Source images and reference photos.** Refine, Edit, Animate and Person need theirs
+  picked again; a message says so.
+- **A model that is no longer installed.** The model picker stays as it is, and a message
+  names the missing one. A missing LoRA stays in the stack, marked as missing.
+
+Images made before this feature have no saved settings, so their menu has no Reuse settings.
 
 ## The gallery
 
@@ -54,10 +78,10 @@ Clicking a tile or a result opens the full-screen viewer:
 | Delete | Delete this file |
 | Esc | Close |
 
-Refine, Edit, Animate and Delete are buttons in the viewer too. Videos play with the usual
-controls and can't be zoomed.
+Refine, Edit, Animate, Reuse settings and Delete are buttons in the viewer too, and the line
+under the image shows what made it. Videos play with the usual controls and can't be zoomed.
 
 ## Deleting
 
-Delete removes the file (and its thumbnail) from your gallery folder, from the gallery and from the
+Delete removes the file (with its thumbnail and its saved settings) from your gallery folder, from the gallery and from the
 results at once. It can't be undone.

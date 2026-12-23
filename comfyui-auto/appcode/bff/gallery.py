@@ -8,10 +8,19 @@ from pytincture.dataclass import backend_for_frontend
 @backend_for_frontend
 class Gallery:
     def items(self) -> dict:
-        """[{name, mtime, size}], newest first."""
+        """[{name, mtime, size, meta}], newest first. `meta`: its settings were saved."""
         import server
 
         return {"ok": True, "items": server.gallery()}
+
+    def meta(self, name: str) -> dict:
+        """What an output was made with (services.meta), for Reuse settings and the viewer."""
+        from services import meta
+
+        rec = meta.read(str(name or ""))
+        if rec is None:
+            return {"ok": False, "error": "no settings were saved with that output"}
+        return {"ok": True, "meta": rec}
 
     def delete(self, name: str) -> dict:
         import server

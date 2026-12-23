@@ -89,6 +89,21 @@ class Sidebar:
             out[key] = str(el.value or "") if el else str(state.get(key) or "")
         return out
 
+    def values(self) -> dict:
+        """The rail's own fields, as saved with an output (Reuse settings)."""
+        return {fid: str(by_id(fid).value or "") for fid in PROMPT_FIELDS}
+
+    def differs(self, values: dict) -> bool:
+        """Would apply() replace a prompt the user has here? (Same test as a saved prompt.)"""
+        now = self.values()
+        return any(now.values()) and any(
+            now[f] != str(values.get(f) or "") for f in PROMPT_FIELDS)
+
+    def apply(self, values: dict) -> None:
+        for fid in PROMPT_FIELDS:
+            self._set(fid, values.get(fid, ""))
+        self.update()
+
     def restore(self) -> None:
         state = load_state()
         for fid in PROMPT_FIELDS:

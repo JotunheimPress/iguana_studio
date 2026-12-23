@@ -61,6 +61,32 @@ def failed(result, what: str) -> bool:
     return True
 
 
+def settings_line(meta) -> str:
+    """One line for a saved settings record (services/meta.py): model · size · steps · … · seed.
+    Only what the task used is in the record, so only that is shown."""
+    s = (meta or {}).get("settings") if isinstance(meta, dict) else None
+    if not isinstance(s, dict):
+        return ""
+    guidance = meta.get("task") in ("kontext", "pulid") or "flux" in str(s.get("checkpoint") or "").lower()
+    parts = []
+    if s.get("checkpoint"):
+        name = str(s["checkpoint"])
+        parts.append(name.rsplit(".", 1)[0] if "." in name else name)
+    if s.get("width") and s.get("height"):
+        parts.append(f"{s['width']}×{s['height']}")
+    if s.get("length"):
+        parts.append(f"{s['length']} frames")
+    if s.get("steps") is not None:
+        parts.append(f"{s['steps']} steps")
+    if s.get("cfg") is not None:
+        parts.append(f"{'guidance' if guidance else 'CFG'} {s['cfg']:g}")
+    if s.get("denoise") is not None:
+        parts.append(f"denoise {s['denoise']:g}")
+    if s.get("seed") is not None:
+        parts.append(f"seed {s['seed']}")
+    return " · ".join(parts)
+
+
 # ── the classic page's browser state ─────────────────────────────────────────
 # The classic page's localStorage blob, kept so nobody lost their fields at the switch-over.
 # Writes MERGE, so keys written by another part of the page are never dropped.

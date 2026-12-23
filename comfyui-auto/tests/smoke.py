@@ -85,6 +85,51 @@ async def cancel_checks(pg, problems: list[str]) -> None:
         problems.append("cancel: the job id is still stored")
 
 
+async def reuse_checks(pg, problems: list[str]) -> None:
+    """The fresh result shows its settings; after changing the prompt and steps, Reuse
+    settings (asked for from the "⋯" menu, confirmed) puts them back with the seed used."""
+    import re
+
+    caption = await pg.text_content(".output-card >> nth=0 >> .output-meta") or ""
+    m = re.search(r"seed (\d+)", caption)
+    if not m or "4 steps" not in caption or "512×512" not in caption:
+        problems.append(f"reuse: result caption is {caption!r}")
+        return
+    print("caption:", caption)
+    prompt = await pg.input_value("#f-extra")
+    await pg.fill("#f-extra", "something else entirely")
+    await pg.fill("#g-steps", "9")
+    await pg.click('.mode-tab[data-mode="edit"]')
+    await pg.hover(".output-card >> nth=0")
+    await pg.click(".output-card >> nth=0 >> .item-menu-btn")
+    await pg.click("#item-menu [data-act=reuse]")
+    await pg.click(".wapyt-msg-btn-primary")                # "Replace the current prompt…?"
+    await pg.wait_for_timeout(800)
+    got = (await pg.input_value("#f-extra"), await pg.input_value("#g-steps"),
+           await pg.input_value("#g-seed"), await pg.is_visible("#ctrl-generate"))
+    if got != (prompt, "4", m.group(1), True):
+        problems.append(f"reuse: controls after Reuse settings are {got!r}")
+    await pg.screenshot(path=str(SHOTS / "reused.png"))
+    # The viewer shows the same line and offers the same action.
+    await pg.click(".output-card >> nth=0 >> .output-img")
+    try:
+        await pg.wait_for_function(
+            "document.getElementById('iv-info') && document.getElementById('iv-info').textContent.includes('seed')",
+            timeout=20_000)
+    except Exception:  # noqa: BLE001
+        problems.append("reuse: the viewer shows no settings line")
+    if not await pg.is_visible("#iv .iv-reuse"):
+        problems.append("reuse: the viewer has no Reuse settings button")
+    await pg.wait_for_function("!document.getElementById('iv-stage').classList.contains('loading')",
+                               timeout=20_000)
+    await pg.screenshot(path=str(SHOTS / "viewer-settings.png"))
+    await pg.click("#iv .iv-reuse")                         # same prompt now: no question asked
+    await pg.wait_for_timeout(500)
+    if await pg.is_visible("#iv"):
+        problems.append("reuse: the viewer stayed open after Reuse settings")
+    await pg.fill("#g-seed", "-1")
+
+
 async def main() -> int:
     SHOTS.mkdir(exist_ok=True)
     problems: list[str] = []
@@ -155,6 +200,7 @@ async def main() -> int:
                 name = await pg.evaluate("document.querySelector('.output-card').dataset.file")
                 print(f"generated {name} in {time.time() - t0:.1f}s")
                 await pg.screenshot(path=str(SHOTS / "generated.png"))
+                await reuse_checks(pg, problems)
                 await pg.hover(".output-card >> nth=0")
                 await pg.click(".output-card >> nth=0 >> .item-menu-btn")
                 await pg.click("#item-menu [data-act=delete]")

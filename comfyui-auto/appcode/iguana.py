@@ -13,12 +13,12 @@ from pyodide.ffi import to_js
 from wapyt import CellConfig, LayoutConfig, MainWindow, message
 
 from bff.studio import Studio
-from ui.common import by_id, load_state, proxy, save_state, spawn
+from ui.common import by_id, load_state, proxy, save_state, spawn, toast
 from ui.gallery import GalleryView, ItemMenu, gallery_html
 from ui.jobs import JobView, output_html
 from ui.loras import LORA_MODES, LoraStack
 from ui.panels import Panels, panels_html
-from ui.prompt import active_prompt
+from ui.prompt import SIDEBAR_UNUSED, active_prompt
 from ui.sidebar import Sidebar, sidebar_html
 
 APP_ENTRYPOINT = "Iguana"
@@ -33,6 +33,15 @@ MISSING_SOURCE = {
     "refine": "Pick a source image first.",
     "edit": "Pick a source image to edit first.",
     "animate": "Pick a source image to animate first.",
+}
+# Edit and Animate keep their prompt in their own box, not the sidebar.
+PROMPT_BOX = {"edit": "k-instruction", "animate": "v-motion"}
+# What Reuse settings cannot bring back: uploads are deleted after each job.
+NOT_RESTORED = {
+    "refine": "The source image is not restored: pick it again.",
+    "edit": "The source image is not restored: pick it again.",
+    "animate": "The source image is not restored: pick it again.",
+    "person": "The reference photos are not restored: add them again.",
 }
 EMPTY_PROMPT = {
     "edit": 'Describe the change you want, e.g. "change the background to a snowy mountain".',
@@ -79,7 +88,8 @@ class Iguana(MainWindow):
         self.panels = Panels(on_prompt_change=lambda: self.sidebar.update(save=False))
         self.panels.mount()
         self.jobs = JobView(self._job_finished)
-        self.menu = ItemMenu(on_send=self.send_to, on_delete=self._delete)
+        self.menu = ItemMenu(on_send=self.send_to, on_delete=self._delete,
+                             on_reuse=lambda name: spawn(self.reuse(name), "reuse settings"))
         self.menu.bind(by_id("output-area"))
         self.gallery = GalleryView()
         self.gallery.mount(self.menu)
@@ -120,6 +130,40 @@ class Iguana(MainWindow):
         self.panels.set_from_output(mode, name)
         self.switch_mode(mode)
         by_id("ctrl-" + mode).scrollIntoView()
+
+    async def reuse(self, name: str):
+        """Gallery/result "⋯" or the viewer → put that output's prompt and settings back:
+        its mode, the prompt rail, the mode's controls (with the seed it actually used)
+        and the LoRA stack. Asks first if that would replace a different prompt."""
+        meta = await self.gallery.meta(name)
+        if meta is None:
+            return
+        ui = meta.get("ui") or {}
+        mode, values = ui.get("mode"), ui.get("values") or {}
+        if mode not in dict(MODES):
+            toast("Those settings are from a mode this version does not have.", kind="error")
+            return
+        if mode in PROMPT_BOX:
+            now = str(by_id(PROMPT_BOX[mode]).value or "").strip()
+            dirty = bool(now) and now != str(values.get(PROMPT_BOX[mode]) or "").strip()
+        else:
+            dirty = self.sidebar.differs(values)
+        if dirty and not await message.confirm(
+                f"Replace the current prompt and {dict(MODES)[mode]} settings with those of {name}?",
+                title="Reuse settings", ok_text="Replace"):
+            return
+        self.gallery.close()                     # and the viewer with it
+        self.switch_mode(mode)
+        if mode not in SIDEBAR_UNUSED:
+            self.sidebar.apply(values)
+        notes = self.panels.apply(mode, values, (meta.get("settings") or {}).get("seed"))
+        if mode in LORA_MODES:
+            self.loras.apply(ui.get("loras"))
+        self.sidebar.update(save=False)          # the preview, for Edit/Animate's own box too
+        by_id("ctrl-" + mode).scrollIntoView()
+        if mode in NOT_RESTORED:
+            notes.append(NOT_RESTORED[mode])
+        toast(" ".join(["Settings restored."] + notes), timeout_ms=9000 if notes else 4000)
 
     def _on_result_click(self, ev):
         """A result card's image → the gallery viewer (videos keep their own controls)."""
@@ -188,7 +232,13 @@ class Iguana(MainWindow):
             fields = {**self.panels.fields(mode), "prompt": prompt}
             if mode in LORA_MODES:
                 fields["loras"] = self.loras.active()
-            r = await Studio().generate_async(TASK[mode], fields, ids)
+            # The controls as they stand, saved with the outputs for Reuse settings.
+            ui = {"mode": mode, "values": self.panels.values(mode)}
+            if mode not in SIDEBAR_UNUSED:
+                ui["values"].update(self.sidebar.values())
+            if mode in LORA_MODES:
+                ui["loras"] = [dict(e) for e in self.loras.stack]
+            r = await Studio().generate_async(TASK[mode], fields, ids, ui)
         except Exception as exc:  # noqa: BLE001 - upload/network failure → error card
             r = {"ok": False, "error": str(exc)}
         if not r.get("ok"):

@@ -13,7 +13,7 @@ from __future__ import annotations
 import js
 
 from bff.studio import Studio
-from ui.common import by_id, esc, proxy, spawn, toast
+from ui.common import by_id, esc, proxy, settings_line, spawn, toast
 from ui.gallery import menu_button
 
 RUNNING_KEY = "iguana.job"
@@ -126,9 +126,13 @@ class JobView:
         div.textContent = "⚠ " + msg
         by_id("output-area").prepend(div)
 
-    def outputs(self, files: list) -> None:
+    def outputs(self, files: list, meta=None) -> None:
+        """`meta`: the settings saved with these outputs — a line under each, and Reuse
+        settings in its menu."""
         by_id("output-placeholder").classList.add("hidden")
         area = by_id("output-area")
+        line = settings_line(meta)
+        caption = f'<div class="output-meta">{esc(line)}</div>' if line else ""
         for name in files:
             url = "/outputs/" + str(js.encodeURIComponent(name))
             card = js.document.createElement("div")
@@ -136,11 +140,11 @@ class JobView:
             card.setAttribute("data-file", name)
             if name.lower().endswith(VIDEO):
                 card.innerHTML = (f'<video src="{esc(url)}" autoplay loop muted playsinline '
-                                  'controls></video>' + menu_button(name))
+                                  'controls></video>' + menu_button(name, bool(meta)) + caption)
             else:
                 # A click opens the gallery viewer (Studio wires it on #output-area).
                 card.innerHTML = (f'<img class="output-img" src="{esc(url)}" alt="{esc(name)}" '
-                                  'loading="lazy">' + menu_button(name))
+                                  'loading="lazy">' + menu_button(name, bool(meta)) + caption)
             area.prepend(card)
 
     # --- following a job --------------------------------------------------------------
@@ -167,7 +171,7 @@ class JobView:
         status = last.get("status")
         if status == "done":
             self.clear()
-            self.outputs(last.get("files") or [])
+            self.outputs(last.get("files") or [], last.get("meta"))
             self.on_finished(True)
         elif status == "cancelled":
             self.cancelled()

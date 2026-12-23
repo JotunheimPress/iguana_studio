@@ -45,10 +45,12 @@ class Studio:
 
         return {"ok": True, "running": bool(client.is_running())}
 
-    def generate(self, task: str, fields: dict, upload_ids: list | None = None) -> dict:
-        """Start a job. `upload_ids` come from POST /upload — never paths."""
+    def generate(self, task: str, fields: dict, upload_ids: list | None = None,
+                 ui: dict | None = None) -> dict:
+        """Start a job. `upload_ids` come from POST /upload — never paths. `ui` is the
+        page's own control values, saved with the outputs for "Reuse settings"."""
         import service
-        from services import jobs
+        from services import jobs, meta
 
         if task not in TASKS:
             return {"ok": False, "error": f"unknown task: {task!r}"}
@@ -78,13 +80,17 @@ class Studio:
             return {"ok": False, "error": f"{k} must be a number"}
         for k in ("prompt", "negative", "checkpoint"):
             f[k] = str(f[k] or "")
+        jobs.settle_seed(f)
         try:
             params = jobs.params_for(task, f)
         except (KeyError, ValueError, TypeError) as exc:
             return {"ok": False, "error": str(exc)}
+        if params.get("checkpoint"):
+            f["checkpoint"] = params["checkpoint"]          # Person's default, when none was sent
         job_id = jobs.new_id()
         single = paths[0] if task != "pulid" and paths else None
-        jobs.start(job_id, task, params, single, paths if task == "pulid" else None)
+        jobs.start(job_id, task, params, single, paths if task == "pulid" else None,
+                   record=meta.record(task, f, ui))
         return {"ok": True, "job_id": job_id}
 
     def from_output(self, name: str) -> dict:

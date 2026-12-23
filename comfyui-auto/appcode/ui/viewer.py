@@ -18,7 +18,8 @@ from __future__ import annotations
 import js
 from pyodide.ffi import to_js
 
-from ui.common import by_id, esc, proxy
+from bff.gallery import Gallery as GalleryApi
+from ui.common import by_id, esc, proxy, settings_line, spawn
 
 ZOOM_STEP = 1.25
 ZOOM_MIN, ZOOM_MAX = 0.05, 16.0
@@ -51,6 +52,7 @@ def viewer_html() -> str:
             + _btn("refine", "✎ Refine", "Refine this image", "iv-text iv-img-only")
             + _btn("edit", "✦ Edit", "Edit this image", "iv-text iv-img-only")
             + _btn("animate", "▷ Animate", "Animate this image", "iv-text iv-img-only")
+            + _btn("reuse", "↺ Reuse settings", "Put this output's prompt and settings back", "iv-text iv-reuse")
             + _btn("tab", "↗", "Open in a new tab")
             + _btn("delete", "✕", "Delete (Del)", "danger"))
     return ('<div class="iv" id="iv" role="dialog" aria-modal="true" aria-label="Image viewer" hidden>'
@@ -60,14 +62,16 @@ def viewer_html() -> str:
             '<div class="iv-stage" id="iv-stage"><div class="iv-spin" id="iv-spin"></div></div>'
             + _btn("prev", _chevron("15 18 9 12 15 6"), "Previous (←)", "iv-nav iv-prev")
             + _btn("next", _chevron("9 18 15 12 9 6"), "Next (→)", "iv-nav iv-next")
+            + '<div class="iv-info" id="iv-info"></div>'
             + f'<div class="iv-bar"><div class="iv-group iv-zoom-group">{zoom}</div>'
             f'<div class="iv-group">{acts}</div></div></div>')
 
 
 class Viewer:
-    def __init__(self, items, on_send, on_delete) -> None:
-        """`items()` → the gallery's list; `on_send(act, name)`; `on_delete(name)` (confirms)."""
-        self.items, self.on_send, self.on_delete = items, on_send, on_delete
+    def __init__(self, items, on_send, on_delete, on_reuse) -> None:
+        """`items()` → the gallery's list; `on_send(act, name)`; `on_delete(name)` (confirms);
+        `on_reuse(name)` puts the output's saved settings back (it closes the viewer)."""
+        self.items, self.on_send, self.on_delete, self.on_reuse = items, on_send, on_delete, on_reuse
         self.index = 0
         self.name = ""
         self.media = None
@@ -153,6 +157,12 @@ class Viewer:
         dl = by_id("iv-download")
         dl.href, dl.download = url, name
         self.el.classList.toggle("iv-video", video)
+        # Saved settings: the Reuse button, and a line under the image (fetched per item).
+        has_meta = bool(items[self.index].get("meta"))
+        self.el.querySelector(".iv-reuse").hidden = not has_meta
+        by_id("iv-info").textContent = ""
+        if has_meta:
+            spawn(self._load_info(name), "viewer settings")
         for el in self.el.querySelectorAll(".iv-nav"):
             el.hidden = len(items) < 2
 
@@ -174,6 +184,13 @@ class Viewer:
         media.src = url
         self.stage.appendChild(media)
         self._preload(items)
+
+    async def _load_info(self, name: str) -> None:
+        r = await GalleryApi().meta_async(name)
+        if self.is_open and self.name == name and isinstance(r, dict) and r.get("ok"):
+            info = by_id("iv-info")
+            info.textContent = settings_line(r.get("meta"))
+            info.title = str(((r.get("meta") or {}).get("settings") or {}).get("prompt") or "")
 
     def _loaded(self, ev) -> None:
         media = ev.target
@@ -312,6 +329,8 @@ class Viewer:
         elif act in ("refine", "edit", "animate") and not _is_video(name):
             self.close()
             self.on_send(act, name)
+        elif act == "reuse":
+            self.on_reuse(name)                             # asks if needed, then closes this
         elif act == "delete":
             self.on_delete(name)                            # confirms; removed() follows
 

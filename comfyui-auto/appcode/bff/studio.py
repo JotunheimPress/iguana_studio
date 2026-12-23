@@ -101,6 +101,12 @@ class Studio:
 
         return {"ok": True, **jobs.view(job_id or "")}
 
+    def cancel(self, job_id: str) -> dict:
+        """Stop a job that is waiting or running; it ends with status `cancelled`."""
+        from services import jobs
+
+        return jobs.cancel(str(job_id or ""))
+
     @bff_stream()
     async def follow(self, job_id: str):
         import asyncio
@@ -120,7 +126,7 @@ class Studio:
             if key != last or now - last_sent >= heartbeat:
                 yield {"type": "state", **state}
                 last, last_sent = key, now
-            if state.get("status") in ("done", "error", "not_found"):
+            if state.get("status") in ("done", "error", "cancelled", "not_found"):
                 return
             if now - t0 >= budget:
                 yield {"type": "continue"}

@@ -12,6 +12,10 @@ COMFY_PORT = os.environ.get("COMFY_PORT", "8188")
 COMFY_URL = f"http://{COMFY_HOST}:{COMFY_PORT}"
 
 
+class Cancelled(Exception):
+    """The caller asked for the job to stop (see `cancel` and `should_stop`)."""
+
+
 def is_running() -> bool:
     try:
         requests.get(f"{COMFY_URL}/system_stats", timeout=3)
@@ -49,10 +53,29 @@ def queue_prompt(workflow: dict, client_id: str | None = None) -> str:
     return resp.json()["prompt_id"]
 
 
-def wait_for_completion(prompt_id: str, timeout: int = 600, poll_interval: float = 1.5) -> dict:
-    """Poll /history until the job is done. Raises TimeoutError if it takes too long."""
+def cancel(prompt_id: str) -> None:
+    """Stop one job, wherever it is: waiting in ComfyUI's queue, or running.
+
+    Both calls name the job. ComfyUI is shared with other apps, and a bare `/interrupt`
+    stops whatever is running, theirs included; with a `prompt_id` ComfyUI interrupts only
+    if that job is the running one. The queue delete comes first: a job that starts
+    between the two calls is then caught by the interrupt. A job that already finished is
+    untouched by both.
+    """
+    for path, body in (("/queue", {"delete": [prompt_id]}), ("/interrupt", {"prompt_id": prompt_id})):
+        requests.post(f"{COMFY_URL}{path}", json=body, timeout=10).raise_for_status()
+
+
+def wait_for_completion(prompt_id: str, timeout: int = 600, poll_interval: float = 1.5,
+                        should_stop=None) -> dict:
+    """Poll /history until the job is done. Raises TimeoutError if it takes too long.
+
+    A job removed from the queue never reaches /history, so `should_stop` is what ends
+    this wait after a cancel (raises Cancelled)."""
     deadline = time.time() + timeout
     while time.time() < deadline:
+        if should_stop is not None and should_stop():
+            raise Cancelled(prompt_id)
         resp = requests.get(f"{COMFY_URL}/history/{prompt_id}")
         resp.raise_for_status()
         history = resp.json()
@@ -110,7 +133,8 @@ def download_outputs(result: dict, save_dir: str | Path = "outputs") -> list[Pat
     return paths
 
 
-def _watch_progress(workflow: dict, timeout: int, on_progress) -> str:
+def _watch_progress(workflow: dict, timeout: int, on_progress, on_queued=None,
+                    should_stop=None) -> str:
     """Queue a workflow over a websocket subscription and report progress until it ends.
 
     ComfyUI exposes step-level progress *only* over the websocket — `/api/jobs/{id}`
@@ -139,6 +163,7 @@ def _watch_progress(workflow: dict, timeout: int, on_progress) -> str:
         ws.close()
         raise
     print(f"  Job ID: {prompt_id}")
+    _notify(on_queued, prompt_id)
 
     def report(value, maximum, node):
         # A caller's progress callback must not be able to kill the watch — and if it
@@ -150,8 +175,10 @@ def _watch_progress(workflow: dict, timeout: int, on_progress) -> str:
 
     try:
         deadline = time.time() + timeout
-        ws.settimeout(5)
+        ws.settimeout(1)                                # also how soon a cancel is noticed
         while time.time() < deadline:
+            if should_stop is not None and should_stop():
+                raise Cancelled(prompt_id)
             try:
                 raw = ws.recv()
             except websocket.WebSocketTimeoutException:
@@ -174,7 +201,7 @@ def _watch_progress(workflow: dict, timeout: int, on_progress) -> str:
                 if data.get("prompt_id") == prompt_id:
                     return prompt_id
         raise TimeoutError(f"Job {prompt_id} did not finish within {timeout}s")
-    except TimeoutError:
+    except (TimeoutError, Cancelled):
         raise
     except Exception as e:                              # noqa: BLE001
         # The socket died, but the JOB is still running on the other side. Handing the id
@@ -189,11 +216,23 @@ def _watch_progress(workflow: dict, timeout: int, on_progress) -> str:
             pass
 
 
+def _notify(on_queued, prompt_id: str) -> None:
+    """Tell the caller the job's id. Never raises: the job is queued either way."""
+    if on_queued is None:
+        return
+    try:
+        on_queued(prompt_id)
+    except Exception:                                   # noqa: BLE001
+        pass
+
+
 def run_workflow(
     workflow: dict,
     save_dir: str | Path = "outputs",
     timeout: int = 600,
     on_progress=None,
+    on_queued=None,
+    should_stop=None,
 ) -> list[Path]:
     """Queue a workflow, wait for it, download results. Returns saved file paths.
 
@@ -201,6 +240,10 @@ def run_workflow(
     without it, or if the socket cannot be established, it falls back to polling
     `/history`. **Progress is a nicety and the render is the point**, so a websocket
     failure must never fail a job that would otherwise have succeeded.
+
+    `on_queued(prompt_id)` is called once ComfyUI has the job — the id `cancel` needs.
+    `should_stop()` is asked while waiting; when it says yes this raises Cancelled, and
+    nothing is downloaded even if the job finished in the meantime.
     """
     if not is_running():
         raise ConnectionError(
@@ -211,18 +254,23 @@ def run_workflow(
     prompt_id = None
     if on_progress is not None:
         try:
-            prompt_id = _watch_progress(workflow, timeout, on_progress)
-        except (TimeoutError, RuntimeError):
+            prompt_id = _watch_progress(workflow, timeout, on_progress, on_queued, should_stop)
+        except (TimeoutError, RuntimeError, Cancelled):
             raise
         except Exception as e:                          # noqa: BLE001 - degrade, don't fail
             print(f"  (progress unavailable: {e}; falling back to polling)")
 
     if prompt_id is None:
+        if should_stop is not None and should_stop():
+            raise Cancelled("not queued")
         prompt_id = queue_prompt(workflow)
         print(f"  Job ID: {prompt_id}")
+        _notify(on_queued, prompt_id)
 
     print("Waiting for completion (this may take a while)...")
-    result = wait_for_completion(prompt_id, timeout=timeout)
+    result = wait_for_completion(prompt_id, timeout=timeout, should_stop=should_stop)
+    if should_stop is not None and should_stop():
+        raise Cancelled(prompt_id)
 
     status = result.get("status", {})
     if status.get("status_str") == "error":

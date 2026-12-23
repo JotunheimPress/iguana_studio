@@ -49,7 +49,7 @@ browser, plus one stylesheet.
 
 - **Everything request/response is a BFF call** ("backend for frontend"): Python classes under
   `appcode/bff/` whose methods the page calls as if they were local. `Studio` (models, LoRAs,
-  ComfyUI's status, `generate`, `from_output`, `job`, and `follow`, the progress stream),
+  ComfyUI's status, `generate`, `from_output`, `job`, `cancel`, and `follow`, the progress stream),
   `Prompts` (`all`, `save`, `delete`) and `Gallery` (`items`, `delete`). `/iguana/bff-docs`
   lists them.
 - **Binary stays plain HTTP**, as routes `service.py` registers in front of pytincture's own:
@@ -84,6 +84,10 @@ browser, plus one stylesheet.
 
 If the websocket can't be had, or drops, the job falls back to polling ComfyUI's `/history`.
 It is never queued twice. Jobs live in memory only, one thread each, with no queue.
+
+`Studio.cancel(job_id)` stops a job. `client.cancel` removes it from ComfyUI's queue and
+interrupts it, naming its prompt id in both calls so no other app's job is touched. The job's
+thread stops waiting, downloads nothing, and the job ends with the status `cancelled`.
 
 ## Security
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 import js
 
 from bff.studio import Studio
-from ui.common import by_id, esc
+from ui.common import by_id, esc, proxy, spawn, toast
 from ui.gallery import menu_button
 
 RUNNING_KEY = "iguana.job"
@@ -29,6 +29,8 @@ def fmt_eta(secs) -> str:
 
 
 def status_text(d: dict) -> str:
+    if d.get("cancelling"):
+        return "Cancelling…"
     p = d.get("progress") or {}
     phase = d.get("phase") or "working"
     if not p.get("max"):
@@ -47,6 +49,9 @@ def output_html() -> str:
 class JobView:
     def __init__(self, on_finished) -> None:
         self.on_finished = on_finished          # called with (ok: bool) when a job ends
+        self.job_id = ""                        # the job being followed; Cancel needs it
+        # One delegated listener: the card is rebuilt per job, the output area is not.
+        by_id("output-area").addEventListener("click", proxy(self._on_click))
 
     # --- card -------------------------------------------------------------------------
     def status(self, msg: str) -> None:
@@ -55,16 +60,20 @@ class JobView:
         div = js.document.createElement("div")
         div.className, div.id = "job-status", "job-status-el"
         div.innerHTML = (f'<div class="spinner"></div><span id="job-status-text">{esc(msg)}</span>'
-                         '<div class="job-bar" id="job-bar" hidden><span></span></div>')
+                         '<div class="job-bar" id="job-bar" hidden><span></span></div>'
+                         '<button type="button" class="job-cancel" id="job-cancel">Cancel</button>')
         by_id("output-area").prepend(div)
+        # Nothing to cancel until the server has given the job an id (uploading, queuing).
+        by_id("job-cancel").hidden = not self.job_id
 
     def update(self, d: dict) -> None:
         el = by_id("job-status-text")
         if not el:
             return self.status(status_text(d))
         el.textContent = status_text(d)
+        self._cancel_button(bool(d.get("cancelling")))
         bar, p = by_id("job-bar"), d.get("progress") or {}
-        if p.get("max"):
+        if p.get("max") and not d.get("cancelling"):
             bar.hidden = False
             bar.firstChild.style.width = f"{p['value'] / p['max'] * 100:.1f}%"
         else:
@@ -74,6 +83,40 @@ class JobView:
         el = by_id("job-status-el")
         if el:
             el.remove()
+
+    # --- cancel -----------------------------------------------------------------------
+    def _cancel_button(self, cancelling: bool) -> None:
+        btn = by_id("job-cancel")
+        if btn:
+            btn.hidden = not self.job_id
+            btn.disabled = cancelling
+            btn.textContent = "Cancelling…" if cancelling else "Cancel"
+
+    def _on_click(self, ev) -> None:
+        btn = ev.target.closest("#job-cancel")
+        if btn and self.job_id and not btn.disabled:
+            spawn(self.cancel(), "cancel job")
+
+    async def cancel(self) -> None:
+        """Ask the server to stop the job. The stream then reports `cancelled` and
+        follow() finishes the card; a refusal puts the button back."""
+        job_id = self.job_id
+        self._cancel_button(True)
+        try:
+            r = await Studio().cancel_async(job_id)
+        except Exception as exc:  # noqa: BLE001 - network failure → same as a refusal
+            r = {"ok": False, "error": str(exc)}
+        if not r.get("ok") and self.job_id == job_id:
+            self._cancel_button(False)
+            toast(r.get("error") or "Could not cancel the job.", "error")
+
+    def cancelled(self) -> None:
+        self.clear()
+        by_id("output-placeholder").classList.add("hidden")
+        div = js.document.createElement("div")
+        div.className = "error-card cancelled-card"
+        div.textContent = "Cancelled."
+        by_id("output-area").prepend(div)
 
     def error(self, msg: str) -> None:
         self.clear()
@@ -103,6 +146,8 @@ class JobView:
     # --- following a job --------------------------------------------------------------
     async def follow(self, job_id: str) -> None:
         js.sessionStorage.setItem(RUNNING_KEY, job_id)
+        self.job_id = job_id
+        self._cancel_button(False)
         last = {}
         try:
             while True:
@@ -117,12 +162,16 @@ class JobView:
                 if not again:
                     break
         finally:
+            self.job_id = ""
             js.sessionStorage.removeItem(RUNNING_KEY)
         status = last.get("status")
         if status == "done":
             self.clear()
             self.outputs(last.get("files") or [])
             self.on_finished(True)
+        elif status == "cancelled":
+            self.cancelled()
+            self.on_finished(False)
         elif status == "not_found":
             # The server restarted (jobs are in memory) — the work is gone with it.
             self.error("That job is no longer known to the server (it restarted).")

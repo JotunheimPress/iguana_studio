@@ -137,9 +137,13 @@ def gallery():
     d = userdata.gallery_dir()
     if not d.is_dir():
         return files
+    from services import meta
+
+    with_settings = meta.names()
     for p in d.iterdir():
         if p.is_file() and p.suffix.lower() in MEDIA_SUFFIXES:
-            files.append({"name": p.name, "mtime": p.stat().st_mtime, "size": p.stat().st_size})
+            files.append({"name": p.name, "mtime": p.stat().st_mtime, "size": p.stat().st_size,
+                          "meta": p.name in with_settings})
     files.sort(key=lambda x: x["mtime"], reverse=True)
     return files
 
@@ -257,6 +261,9 @@ def delete_output(filename: str):
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"Could not delete: {e}")
     _thumb_file(path).unlink(missing_ok=True)           # its gallery thumbnail goes too
+    from services import meta
+
+    meta.delete(path.name)                              # and its saved settings
     return {"deleted": path.name}
 
 

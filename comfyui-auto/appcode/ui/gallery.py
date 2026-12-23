@@ -13,7 +13,7 @@ Item menu: ONE element on <body>, position: fixed — the gallery clips overflow
 virtualisation destroys tiles on scroll, so a menu anchored inside a tile would vanish.
 Right-aligned to its button, flipped above when there is no room below; closes on an
 outside click, Escape, scroll of either area, and resize. Actions: Download, Refine / Edit /
-Animate (images only), Delete. Names travel as escaped data attributes, never as inline JS.
+Animate (images only), Reuse settings (outputs saved with their settings), Delete. Names travel as escaped data attributes, never as inline JS.
 """
 from __future__ import annotations
 
@@ -50,8 +50,10 @@ def out_url(name: str) -> str:
     return "/outputs/" + str(js.encodeURIComponent(name))
 
 
-def menu_button(name: str) -> str:
+def menu_button(name: str, meta: bool = False) -> str:
+    """`meta`: this output's settings were saved, so its menu offers Reuse settings."""
     return (f'<button type="button" class="item-menu-btn" data-name="{esc(name)}" '
+            + ('data-meta="1" ' if meta else "") +
             f'title="More actions" aria-label="More actions for {esc(name)}">⋯</button>')
 
 
@@ -65,8 +67,8 @@ def gallery_html() -> str:
 
 
 class ItemMenu:
-    def __init__(self, on_send, on_delete) -> None:
-        self.on_send, self.on_delete = on_send, on_delete
+    def __init__(self, on_send, on_delete, on_reuse) -> None:
+        self.on_send, self.on_delete, self.on_reuse = on_send, on_delete, on_reuse
         self.anchor = None
         self.name = ""
         menu = js.document.createElement("div")
@@ -108,6 +110,9 @@ class ItemMenu:
             rows += [f'<button type="button" data-act="{a}"><span class="mi-icon">{i}</span>{lab}</button>'
                      for a, i, lab in (("refine", "✎", "Refine"), ("edit", "✦", "Edit"),
                                        ("animate", "▷", "Animate"))]
+        if btn.getAttribute("data-meta"):                  # images and videos alike
+            rows.append('<button type="button" data-act="reuse"><span class="mi-icon">↺</span>'
+                        'Reuse settings</button>')
         rows += ['<div class="sep"></div>',
                  '<button type="button" class="danger" data-act="delete">'
                  '<span class="mi-icon">✕</span>Delete</button>']
@@ -141,6 +146,8 @@ class ItemMenu:
         self.close()
         if act in ("refine", "edit", "animate"):
             self.on_send(act, name)
+        elif act == "reuse":
+            self.on_reuse(name)
         elif act == "delete":
             self.on_delete(name)
 
@@ -162,7 +169,7 @@ class GalleryView:
         js.window.addEventListener("resize", proxy(lambda e: self._on_resize()))
         menu.bind(grid)
         # The viewer walks this list and reuses the menu's actions (send / delete).
-        self.viewer = Viewer(lambda: self.items, menu.on_send, menu.on_delete)
+        self.viewer = Viewer(lambda: self.items, menu.on_send, menu.on_delete, menu.on_reuse)
 
     def _on_resize(self) -> None:
         self.key = ""
@@ -209,6 +216,13 @@ class GalleryView:
         self._count()
         self.key = ""
         self.render(True)
+
+    async def meta(self, name: str):
+        """An output's saved settings, or None (with a toast saying why)."""
+        r = await GalleryApi().meta_async(name)
+        if failed(r, f"read the settings of {name}"):
+            return None
+        return r.get("meta")
 
     def _count(self) -> None:
         n = len(self.items)
@@ -291,4 +305,4 @@ class GalleryView:
                  if is_video(name) else
                  f'<img class="gthumb" src="{thumb}" data-url="{url}" alt="{esc(name)}" title="{esc(name)}" loading="lazy" decoding="async">')
         return (f'<div class="gallery-item" data-file="{esc(name)}">{media}'
-                f'<span class="gname">{esc(name)}</span>{menu_button(name)}</div>')
+                f'<span class="gname">{esc(name)}</span>{menu_button(name, bool(item.get("meta")))}</div>')

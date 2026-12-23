@@ -9,6 +9,7 @@ ever writes whole values into its dict, so readers on other threads never see a 
 """
 from __future__ import annotations
 
+import random
 import time
 import threading
 import uuid
@@ -58,6 +59,7 @@ def _run(
     params: dict,
     image_path: Optional[Path] = None,
     image_paths: Optional[list[Path]] = None,
+    record: Optional[dict] = None,
 ):
     job = JOBS[job_id]
     job["status"] = "running"
@@ -112,7 +114,10 @@ def _run(
         paths = client.run_workflow(workflow, save_dir=userdata.ensure_gallery(), timeout=timeout,
                                     on_progress=on_progress, on_queued=on_queued,
                                     should_stop=lambda: bool(job.get("cancel")))
-        job.update(status="done", files=[p.name for p in paths])
+        names = [p.name for p in paths]
+        if record:
+            _save_settings(names, record)
+        job.update(status="done", files=names, meta=record)
         # The gallery's tiles for these, made now rather than on first view (server.warm_thumbs).
         import server
         server.warm_thumbs([p.name for p in paths])
@@ -146,9 +151,29 @@ def new_id() -> str:
 
 
 def start(job_id: str, task: str, params: dict, image_path: Optional[Path] = None,
-          image_paths: Optional[list[Path]] = None) -> None:
-    threading.Thread(target=_run, args=(job_id, task, params, image_path, image_paths),
+          image_paths: Optional[list[Path]] = None, record: Optional[dict] = None) -> None:
+    """`record` (services.meta) is saved beside each output when the job finishes."""
+    threading.Thread(target=_run, args=(job_id, task, params, image_path, image_paths, record),
                      daemon=True).start()
+
+
+def _save_settings(names: list[str], record: dict) -> None:
+    """Each output's settings file. Never raises: the render is the point, and an output
+    without its settings only loses "Reuse settings"."""
+    from services import meta
+
+    for name in names:
+        try:
+            meta.write(name, record)
+        except Exception as e:                          # noqa: BLE001
+            print(f"  (could not save the settings of {name}: {e})")
+
+
+def settle_seed(f: dict) -> None:
+    """Pick the random seed here, once, so the seed a job ran with is known and can be
+    saved with its outputs. The builders keep their own -1 handling for run.py."""
+    if f["seed"] < 0:
+        f["seed"] = random.randint(0, 2**32 - 1)
 
 
 FINISHED = ("done", "error", "cancelled")

@@ -22,6 +22,17 @@ def label(filename: str) -> str:
     return re.sub(r"[_-]+", " ", re.sub(r"\.(safetensors|ckpt|pt|bin)$", "", filename, flags=re.I))
 
 
+def _clean(stack) -> list[dict]:
+    out = []
+    for e in (stack if isinstance(stack, list) else []):
+        if isinstance(e, dict):
+            try:
+                out.append({"name": str(e.get("name") or ""), "strength": float(e.get("strength", 0.8))})
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
 def loras_html() -> str:
     return ('<div id="lora-section"><div class="section-label">LoRAs</div>'
             '<div id="lora-list"></div>'
@@ -32,10 +43,7 @@ def loras_html() -> str:
 class LoraStack:
     def __init__(self) -> None:
         self.options: list[str] = []
-        stack = load_state().get("__loras")
-        self.stack: list[dict] = [
-            {"name": str(e.get("name") or ""), "strength": float(e.get("strength", 0.8))}
-            for e in (stack if isinstance(stack, list) else []) if isinstance(e, dict)]
+        self.stack: list[dict] = _clean(load_state().get("__loras"))
 
     def mount(self) -> None:
         by_id("lora-add").addEventListener("click", proxy(lambda e: self.add()))
@@ -49,6 +57,13 @@ class LoraStack:
         r = await Studio().loras_async()
         self.options = list((r or {}).get("loras") or [])
         self.render()
+
+    def apply(self, stack) -> None:
+        """Replace the stack (Reuse settings). Entries no longer installed are kept and
+        flagged, like a saved stack that outlived its files."""
+        self.stack = _clean(stack)
+        self.render()
+        self._save()
 
     def _save(self) -> None:
         save_state({"__loras": self.stack})

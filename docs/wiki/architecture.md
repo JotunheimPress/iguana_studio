@@ -27,7 +27,8 @@ comfyui-auto/
 ├── server.py       # what the BFFs call: models, gallery, outputs, thumbnails, saved prompts
 ├── services/
 │   ├── jobs.py     # the job table, one thread per job, parameters, progress and ETA
-│   └── models.py   # recommended steps, CFG and size per model
+│   ├── models.py   # recommended steps, CFG and size per model
+│   └── meta.py     # each output's saved settings
 ├── appcode/        # the page (pytincture's modules_path)
 │   ├── iguana.py   #   the shell: top bar, layout, mode tabs, generate, upload
 │   ├── ui/         #   prompt, modifiers, sidebar, LoRAs, panels, jobs, gallery, viewer
@@ -50,7 +51,7 @@ browser, plus one stylesheet.
 - **Everything request/response is a BFF call** ("backend for frontend"): Python classes under
   `appcode/bff/` whose methods the page calls as if they were local. `Studio` (models, LoRAs,
   ComfyUI's status, `generate`, `from_output`, `job`, `cancel`, and `follow`, the progress stream),
-  `Prompts` (`all`, `save`, `delete`) and `Gallery` (`items`, `delete`). `/iguana/bff-docs`
+  `Prompts` (`all`, `save`, `delete`) and `Gallery` (`items`, `meta`, `delete`). `/iguana/bff-docs`
   lists them.
 - **Binary stays plain HTTP**, as routes `service.py` registers in front of pytincture's own:
 
@@ -81,6 +82,9 @@ browser, plus one stylesheet.
    so a reload reconnects too.
 5. When it finishes, `client.py` downloads the outputs into the gallery folder, thumbnails are made in
    the background, and uploaded sources are deleted.
+6. Each output's settings are saved beside it, in the gallery folder's `.meta/` (`services/meta.py`):
+   what the server ran with, the seed it picked, and the page's own control values. Reuse
+   settings reads that record and the page puts the values back.
 
 If the websocket can't be had, or drops, the job falls back to polling ComfyUI's `/history`.
 It is never queued twice. Jobs live in memory only, one thread each, with no queue.

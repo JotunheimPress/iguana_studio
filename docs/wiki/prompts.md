@@ -69,6 +69,9 @@ doesn't include the model, LoRAs or numbers, so loading a prompt never swaps you
 prompts live on the server (`data/saved-prompts.json`), so they are the same in every browser and
 survive a rebuild. A saved dropdown value that no longer exists comes back as `—`.
 
+To get back everything an image was made with, model and numbers included, use **Reuse
+settings** on that image instead (see [Results and the gallery](gallery.md#reuse-settings)).
+
 ## What is remembered
 
 Your current prompt, mode, model, LoRA stack and every mode's numbers are kept in the

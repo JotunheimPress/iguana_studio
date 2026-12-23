@@ -37,6 +37,7 @@ PANEL_IDS = ["g-width", "g-height", "g-steps", "g-cfg", "g-seed",
              "k-instruction", "k-guidance", "k-steps", "k-seed",
              "v-motion", "v-length", "v-fps", "v-size", "v-steps", "v-cfg", "v-shift", "v-seed"]
 SOURCE_MODES = ("refine", "edit", "animate")
+MODE_PREFIX = {"generate": "g", "refine": "r", "person": "p", "edit": "k", "animate": "v"}
 MODE_IDS = ("generate", "person", "refine", "edit", "animate")
 ASYNC_IDS = ["g-checkpoint", "r-checkpoint", "p-checkpoint"]
 # Person runs PuLID-FLUX, which patches FLUX.1 only — its picker lists just that base.
@@ -61,7 +62,7 @@ def panels_html() -> str:
         f'<div class="ctrl-group"><label>Height</label>{_num("g-height", 1024, 256, 2048, 64, 72)}</div>'
         f'<div class="ctrl-group"><label>Steps</label>{_num("g-steps", 25, 1, 150, 1, 58)}</div>'
         f'<div class="ctrl-group"><label id="g-cfg-label">CFG</label>{_num("g-cfg", 7, 0.1, 100, 0.5, 58)}</div>'
-        f'<div class="ctrl-group"><label>Seed (-1=random)</label>{_num("g-seed", -1, -1, 4294967295, 1, 90)}</div>'
+        f'<div class="ctrl-group"><label>Seed (-1=random)</label>{_num("g-seed", -1, -1, 4294967295, 1, 112)}</div>'
         '<div class="ctrl-group neg-group" id="neg-group"><span class="neg-toggle" id="neg-toggle">▾ Negative prompt</span>'
         '<div id="neg-wrap"><textarea id="neg-prompt" rows="2" placeholder="negative prompt…"></textarea></div></div>'
         '</div>'
@@ -72,7 +73,7 @@ def panels_html() -> str:
         '<input type="range" id="r-denoise" min="0.1" max="1.0" step="0.05" value="0.65" class="denoise"></div>'
         f'<div class="ctrl-group"><label>Steps</label>{_num("r-steps", 25, 1, 150, 1, 58)}</div>'
         f'<div class="ctrl-group"><label id="r-cfg-label">CFG</label>{_num("r-cfg", 7, 0.1, 100, 0.5, 58)}</div>'
-        f'<div class="ctrl-group"><label>Seed (-1=random)</label>{_num("r-seed", -1, -1, 4294967295, 1, 90)}</div>'
+        f'<div class="ctrl-group"><label>Seed (-1=random)</label>{_num("r-seed", -1, -1, 4294967295, 1, 112)}</div>'
         '</div>'
         # Person (PuLID-FLUX)
         '<div id="ctrl-person" class="ctrl-section hidden">'
@@ -81,7 +82,7 @@ def panels_html() -> str:
         f'<div class="ctrl-group"><label>Height</label>{_num("p-height", 1024, 512, 2048, 64, 72)}</div>'
         f'<div class="ctrl-group"><label>Steps</label>{_num("p-steps", 20, 1, 60, 1, 58)}</div>'
         f'<div class="ctrl-group"><label id="p-cfg-label">Guidance</label>{_num("p-cfg", 3.5, 1, 10, 0.1, 58)}</div>'
-        f'<div class="ctrl-group"><label>Seed (-1=random)</label>{_num("p-seed", -1, -1, 4294967295, 1, 90)}</div>'
+        f'<div class="ctrl-group"><label>Seed (-1=random)</label>{_num("p-seed", -1, -1, 4294967295, 1, 112)}</div>'
         '<div class="ctrl-group" title="How strongly the reference face is imposed. 0.8–1.0 for a close likeness; lower lets the prompt change more.">'
         '<label>Likeness <span id="p-weight-val">1.00</span></label>'
         '<input type="range" id="p-weight" min="0" max="1.5" step="0.05" value="1.0" class="slider"></div>'
@@ -108,7 +109,7 @@ def panels_html() -> str:
         '<div class="ctrl-group"><label>Guidance <span id="k-guidance-val">2.5</span></label>'
         '<input type="range" id="k-guidance" min="1.0" max="5.0" step="0.1" value="2.5" class="slider"></div>'
         f'<div class="ctrl-group"><label>Steps</label>{_num("k-steps", 20, 1, 60, 1, 58)}</div>'
-        f'<div class="ctrl-group"><label>Seed (-1=random)</label>{_num("k-seed", -1, -1, 4294967295, 1, 90)}</div>'
+        f'<div class="ctrl-group"><label>Seed (-1=random)</label>{_num("k-seed", -1, -1, 4294967295, 1, 112)}</div>'
         '</div>'
         # Animate (WAN 2.2 TI2V 5B)
         '<div id="ctrl-animate" class="ctrl-section hidden">'
@@ -124,9 +125,21 @@ def panels_html() -> str:
         f'<div class="ctrl-group"><label>Steps</label>{_num("v-steps", 30, 1, 80, 1, 58)}</div>'
         f'<div class="ctrl-group"><label>CFG</label>{_num("v-cfg", 5, 0.1, 20, 0.5, 58)}</div>'
         f'<div class="ctrl-group"><label>Shift</label>{_num("v-shift", 8, 1, 20, 0.5, 58)}</div>'
-        f'<div class="ctrl-group"><label>Seed (-1=random)</label>{_num("v-seed", -1, -1, 4294967295, 1, 90)}</div>'
+        f'<div class="ctrl-group"><label>Seed (-1=random)</label>{_num("v-seed", -1, -1, 4294967295, 1, 112)}</div>'
         '</div>'
         '</div>')
+
+
+def ids_for(mode: str) -> list[str]:
+    """Every control a mode owns: its model picker first, then its PANEL_IDS, and the
+    negative box for the two modes that show it."""
+    prefix = MODE_PREFIX[mode]
+    ids = [i for i in PANEL_IDS if i.startswith(prefix + "-")]
+    if f"{prefix}-checkpoint" in ASYNC_IDS:
+        ids.insert(0, f"{prefix}-checkpoint")
+    if mode in ("generate", "refine"):
+        ids.append("neg-prompt")
+    return ids
 
 
 def _source(prefix: str) -> str:
@@ -379,6 +392,44 @@ class Panels:
             return [e["file"] for e in self.person_files]
         f = self.sources.get(mode)
         return [f] if f else []
+
+    # --- reuse settings -----------------------------------------------------------------
+    def values(self, mode: str) -> dict:
+        """The mode's controls as they stand, saved with its outputs."""
+        return {i: str(by_id(i).value or "") for i in ids_for(mode)}
+
+    def apply(self, mode: str, values: dict, seed=None) -> list[str]:
+        """Put saved values back into a mode's controls; `seed` (the one actually used)
+        replaces a saved -1. Returns notes about anything that could not be restored.
+
+        A model or option that is no longer offered leaves the control as it is. The
+        numbers are the saved ones, so only `_apply_ui` runs (labels, negative box) —
+        `_apply_config` would stamp the model's recommended numbers over them."""
+        prefix, notes, patch = MODE_PREFIX[mode], [], {}
+        for i in ids_for(mode):
+            el = by_id(i)
+            if i not in values or not el:
+                continue
+            want, was = str(values[i]), str(el.value)
+            el.value = want
+            if el.tagName == "SELECT" and str(el.value) != want:
+                el.value = was
+                if i in ASYNC_IDS and want:
+                    notes.append(f"{_label(want)} is not installed, so the model was left as it is.")
+                continue
+            patch[i] = str(el.value)
+        if seed is not None and by_id(f"{prefix}-seed"):
+            by_id(f"{prefix}-seed").value = str(seed)
+            patch[f"{prefix}-seed"] = str(seed)
+        if f"{prefix}-checkpoint" in ASYNC_IDS:
+            self._apply_ui(str(by_id(f"{prefix}-checkpoint").value), prefix)
+        for sid in SLIDERS:
+            if sid in patch:
+                self._slider_label(sid)
+        if mode == "animate":
+            self._length_label()
+        save_state(patch)
+        return notes
 
     # --- what a mode sends ------------------------------------------------------------
     def fields(self, mode: str) -> dict:

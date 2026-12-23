@@ -174,12 +174,17 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; }
 .job-status { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 0; color: var(--muted); font-size: 13px; }
 .job-bar { flex: 1; min-width: 80px; max-width: 320px; height: 4px; background: var(--surface2); border-radius: 2px; overflow: clip; }
 .job-bar[hidden] { display: none; }
+.job-cancel { padding: 4px 12px; background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; cursor: pointer; }
+.job-cancel:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
+.job-cancel:disabled { opacity: .6; cursor: default; }
+.job-cancel[hidden] { display: none; }
 .job-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s ease; }
 .spinner { width: 20px; height: 20px; border: 2px solid var(--border); border-top-color: var(--accent);
   border-radius: 50%; animation: ig-spin .7s linear infinite; flex-shrink: 0; }
 @keyframes ig-spin { to { transform: rotate(360deg); } }
 .error-card { background: rgba(224,85,85,.1); border: 1px solid var(--danger); border-radius: var(--radius);
   padding: 12px 16px; color: var(--danger); font-size: 13px; width: 100%; }
+.error-card.cancelled-card { background: var(--surface2); border-color: var(--border); color: var(--muted); }
 .output-card { position: relative; border-radius: 10px; overflow: clip; border: 2px solid var(--border);
   transition: border-color .15s, transform .15s; max-width: 480px; }
 .output-card:hover { border-color: var(--accent); transform: scale(1.01); }

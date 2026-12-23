@@ -53,6 +53,38 @@ async def viewer_checks(pg, problems: list[str]) -> None:
         problems.append("viewer did not close on Escape")
 
 
+ERROR_CARD = ".error-card:not(.cancelled-card)"
+
+
+async def cancel_checks(pg, problems: list[str]) -> None:
+    """Start a long job, cancel it, and see the card end as Cancelled with nothing saved.
+    The real generation that follows then shows ComfyUI is still usable afterwards."""
+    n0 = await pg.locator(".output-card").count()
+    await pg.fill("#g-steps", "50")                  # long enough to be caught mid-run
+    await pg.click("#top-gen-btn")
+    try:
+        await pg.wait_for_selector("#job-cancel:not([hidden])", timeout=60_000)
+    except Exception:  # noqa: BLE001
+        problems.append("cancel: no Cancel button on the job card")
+        return
+    await pg.wait_for_timeout(1500)
+    t0 = time.time()
+    await pg.click("#job-cancel")
+    try:
+        await pg.wait_for_selector(".cancelled-card", timeout=60_000)
+    except Exception:  # noqa: BLE001
+        problems.append("cancel: the job did not end as Cancelled")
+        return
+    print(f"cancelled in {time.time() - t0:.1f}s")
+    await pg.screenshot(path=str(SHOTS / "cancelled.png"))
+    if await pg.locator(".output-card").count() != n0:
+        problems.append("cancel: a cancelled job left an output")
+    if await pg.is_disabled("#top-gen-btn"):
+        problems.append("cancel: Generate still disabled after a cancel")
+    if await pg.evaluate("sessionStorage.getItem('iguana.job')"):
+        problems.append("cancel: the job id is still stored")
+
+
 async def main() -> int:
     SHOTS.mkdir(exist_ok=True)
     problems: list[str] = []
@@ -109,12 +141,14 @@ async def main() -> int:
             await pg.click("#sb-clear")
             await pg.fill("#f-extra", "smoke test: a small red cube on a white table")
             n0 = await pg.locator(".output-card").count()
+            await cancel_checks(pg, problems)
+            await pg.fill("#g-steps", "4")
             t0 = time.time()
             await pg.click("#top-gen-btn")
             await pg.wait_for_function(
-                f"document.querySelectorAll('.output-card').length > {n0} || document.querySelector('.error-card')",
+                f"document.querySelectorAll('.output-card').length > {n0} || document.querySelector('{ERROR_CARD}')",
                 timeout=300_000)
-            err = await pg.evaluate("document.querySelector('.error-card')?.textContent || ''")
+            err = await pg.evaluate(f"document.querySelector('{ERROR_CARD}')?.textContent || ''")
             if err:
                 problems.append(f"generation failed: {err}")
             else:

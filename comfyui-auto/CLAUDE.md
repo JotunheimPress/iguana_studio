@@ -81,7 +81,7 @@ comfyui-auto/
 │   ├── bff/             #   studio.py (models, jobs, progress stream) · prompts.py · gallery.py
 │   ├── static/iguana.css#   served at /istatic
 │   └── wapyt-*.whl      #   the BROWSER's wapyt (git-ignored; dev_wheel.sh / the Containerfile)
-├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · smoke.py (Playwright)
+├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · test_cancel.py · smoke.py (Playwright)
 ├── run.py               # CLI alternative (text2img / img2img / video only)
 ├── client.py            # ComfyUI API client: queue, poll /history, download /view
 ├── workflows/
@@ -761,6 +761,37 @@ not polled since the pytincture switch-over) and renders a bar beside the spinne
 Measured: img2vid 960×544, L=25, 30 steps → ETA said 35 s at step 3, sampling ended 4 s
 later, 55 s total including decode and mux.
 
+## Cancelling a job
+
+The job card has a **Cancel** button from the moment the server has given the job an id
+(`Studio.cancel(job_id)` → `jobs.cancel()` → `client.cancel(prompt_id)`). The job ends with
+status **`cancelled`** — its own status, not `error` — and the card reads "Cancelled.".
+
+- **Both ComfyUI calls name the job.** `POST /queue {"delete": [prompt_id]}` removes it if it
+  is still waiting; `POST /interrupt {"prompt_id": …}` stops it if it is the one running.
+  ComfyUI is shared with other apps, and a bare `/interrupt` stops whatever is running,
+  theirs included; with a `prompt_id` ComfyUI checks for itself (v0.31.1 `server.py`).
+  Verified live: cancelling a waiting job left the running one alone.
+- **The delete comes first**, so a job that starts between the two calls is caught by the
+  interrupt.
+- **A deleted job never reaches `/history`**, so nothing would ever end the wait. That is
+  what `should_stop` is for: `run_workflow`, the websocket loop and `wait_for_completion`
+  all ask it and raise `client.Cancelled`. The websocket's read timeout is 1 s — that is
+  how soon a cancel is noticed.
+- **An interrupted job's history says `status_str: "error"`** (messages end in
+  `execution_interrupted`), so `_run` marks a job `cancelled` whenever the flag is set,
+  whatever came back. Nothing is downloaded from a cancelled job, even one that finished
+  in the meantime.
+- **Before ComfyUI has the job** (uploading, building the graph) there is no `prompt_id`:
+  `cancel()` only sets the flag, and `_run` / `on_queued` act on it. `_CANCEL_LOCK` covers
+  "read the id / set the flag" on one side and "store the id / read the flag" on the
+  other, so a cancel landing exactly as the job is queued is never lost.
+- **ComfyUI is told first, the flag is set after.** If ComfyUI can't be reached the cancel
+  is refused (a toast) and the job is followed as before: a card saying Cancelled over a
+  render that still holds the GPU would be worse than a button that failed.
+- `jobs.view()` adds `cancelling` (asked, not yet ended) and hides `prompt_id` / `cancel`;
+  a reload mid-cancel therefore shows "Cancelling…" too.
+
 ## API endpoints
 | Method | Path | Purpose |
 |---|---|---|
@@ -777,7 +808,7 @@ Plain HTTP (everything else is BFF — `/iguana/bff-docs` lists those):
 | POST | `/debug/workflow` | Dry-run a graph and return the JSON without queueing |
 
 BFF: `Studio` (`checkpoints`, `loras`, `comfy_status`, `generate(task, fields, upload_ids)`,
-`from_output`, `job`, `follow` — the stream), `Prompts` (`all`, `save`, `delete`), `Gallery`
+`from_output`, `job`, `cancel`, `follow` — the stream), `Prompts` (`all`, `save`, `delete`), `Gallery`
 (`items`, `delete`). `generate()` coerces numbers itself (no `Form()` anymore).
 
 ## Key design decisions

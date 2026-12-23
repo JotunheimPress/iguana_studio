@@ -25,6 +25,15 @@ card. If the text model is loaded too, they don't fit.
   asked would be a surprise.
 - Smaller models help: FLUX.1 as a Q4 GGUF instead of Q8, 960×544 instead of 1280×704 for video.
 
+## Cancel didn't stop the job
+
+Cancel has to reach ComfyUI. If it can't, a message says ComfyUI did not take the cancel and
+the job carries on, still shown in its card. Check that ComfyUI is up (the dot in the top
+bar) and press Cancel again.
+
+ComfyUI checks for a cancel between steps, so a job in the middle of loading a model or
+decoding a long video can take a little longer to stop.
+
 ## Jobs disappeared after a restart
 
 Jobs are kept in memory only. Restarting the container loses running and finished jobs; the

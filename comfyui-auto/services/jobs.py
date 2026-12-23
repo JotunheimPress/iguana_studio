@@ -50,9 +50,6 @@ PHASES = {
     "SaveVideo": "saving", "SaveImage": "saving",
 }
 
-jobs: dict[str, dict] = {}
-
-
 # ── background job runner ────────────────────────────────────────────────────
 
 def _run(
@@ -62,8 +59,11 @@ def _run(
     image_path: Optional[Path] = None,
     image_paths: Optional[list[Path]] = None,
 ):
-    JOBS[job_id]["status"] = "running"
+    job = JOBS[job_id]
+    job["status"] = "running"
     try:
+        if job.get("cancel"):
+            raise client.Cancelled("before it was queued")
         if task == "text2img":
             workflow = text2img.build(**params)
         elif task == "img2img":
@@ -79,13 +79,23 @@ def _run(
         else:
             raise ValueError(f"Unknown task: {task}")
 
-        job = JOBS[job_id]
+        def on_queued(prompt_id):
+            # Under the lock cancel() uses, so a cancel that arrived before ComfyUI had
+            # the job is either seen here or sees the id itself — never neither.
+            with _CANCEL_LOCK:
+                job["prompt_id"] = prompt_id
+                wanted = job.get("cancel")
+            if wanted:
+                try:
+                    client.cancel(prompt_id)
+                except Exception:                       # noqa: BLE001
+                    job["cancel"] = False               # still running there: keep following it
 
         def on_progress(value, maximum, node):
             """Called from the websocket watcher. Only ever writes whole values into the
             job dict — the poll route reads it from another thread and a half-updated
             progress block would render as a bar jumping backwards."""
-            if node is not None:
+            if node is not None and not job.get("cancel"):
                 cls = (workflow.get(str(node)) or {}).get("class_type", "")
                 job["phase"] = PHASES.get(cls, cls or "working")
             if value is None or not maximum:
@@ -100,13 +110,19 @@ def _run(
 
         timeout = VIDEO_TIMEOUT if task in VIDEO_TASKS else 600
         paths = client.run_workflow(workflow, save_dir=userdata.ensure_gallery(), timeout=timeout,
-                                    on_progress=on_progress)
-        JOBS[job_id].update(status="done", files=[p.name for p in paths])
+                                    on_progress=on_progress, on_queued=on_queued,
+                                    should_stop=lambda: bool(job.get("cancel")))
+        job.update(status="done", files=[p.name for p in paths])
         # The gallery's tiles for these, made now rather than on first view (server.warm_thumbs).
         import server
         server.warm_thumbs([p.name for p in paths])
     except Exception as e:
-        JOBS[job_id].update(status="error", message=str(e))
+        # A cancelled job ends as cancelled whatever ComfyUI said about it: an interrupted
+        # run can also surface as a failed workflow.
+        if job.get("cancel") or isinstance(e, client.Cancelled):
+            job.update(status="cancelled", message="", phase="cancelled", progress=None)
+        else:
+            job.update(status="error", message=str(e))
     finally:
         if image_path and image_path.exists():
             image_path.unlink(missing_ok=True)
@@ -124,6 +140,7 @@ def new_id() -> str:
     job_id = str(uuid.uuid4())
     JOBS[job_id] = {"status": "pending", "files": [], "message": "",
                     "phase": "queued", "progress": None, "step_t0": None,
+                    "prompt_id": None, "cancel": False,
                     "created": time.time()}
     return job_id
 
@@ -132,6 +149,38 @@ def start(job_id: str, task: str, params: dict, image_path: Optional[Path] = Non
           image_paths: Optional[list[Path]] = None) -> None:
     threading.Thread(target=_run, args=(job_id, task, params, image_path, image_paths),
                      daemon=True).start()
+
+
+FINISHED = ("done", "error", "cancelled")
+_CANCEL_LOCK = threading.Lock()
+
+
+def cancel(job_id: str) -> dict:
+    """Ask for a job to stop. It ends as `cancelled` once its thread notices (about a second).
+
+    Before ComfyUI has the job there is nothing to tell ComfyUI: the flag alone stops it
+    (`_run` checks it before queueing, and `on_queued` cancels a job that got through).
+    If ComfyUI cannot be told, the job is left running and followed as before — reporting
+    it cancelled while it still holds the GPU would be worse than a failed button.
+    """
+    job = JOBS.get(job_id)
+    if job is None:
+        return {"ok": False, "error": "That job is no longer known to the server."}
+    if job["status"] in FINISHED:
+        return {"ok": False, "error": "That job has already finished."}
+    with _CANCEL_LOCK:
+        prompt_id = job.get("prompt_id")
+        if not prompt_id:
+            job["cancel"] = True
+            return {"ok": True}
+    # ComfyUI first, the flag after: the job's thread stops waiting as soon as it sees the
+    # flag, and it must not do that for a job ComfyUI was never told to stop.
+    try:
+        client.cancel(prompt_id)
+    except Exception as e:                              # noqa: BLE001
+        return {"ok": False, "error": f"ComfyUI did not take the cancel: {e}"}
+    job["cancel"] = True
+    return {"ok": True}
 
 
 def params_for(task: str, f: dict) -> dict:
@@ -200,7 +249,8 @@ def view(job_id: str) -> dict:
     job = JOBS.get(job_id)
     if job is None:
         return {"status": "not_found"}
-    out = {k: v for k, v in job.items() if k != "step_t0"}
+    out = {k: v for k, v in job.items() if k not in ("step_t0", "prompt_id", "cancel")}
+    out["cancelling"] = bool(job.get("cancel")) and job["status"] not in FINISHED
     p, anchor = job.get("progress"), job.get("step_t0")
     if p and anchor and p["max"] > p["value"]:
         t0, v0 = anchor

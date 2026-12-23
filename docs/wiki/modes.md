@@ -16,6 +16,13 @@ remembers its own settings.
 Any result can be sent straight into Refine, Edit or Animate from its "⋯" menu (see
 [Results and the gallery](gallery.md)).
 
+## Stopping a job
+
+While a job runs, its card shows the step, the time left and a **Cancel** button. Cancel stops
+the job within a second or two, whether it is still waiting its turn or already drawing. The
+card then reads "Cancelled." and nothing is saved, not even a job that finished at the same
+moment. Only your job is stopped: anything another app has running in ComfyUI carries on.
+
 ## Generate
 
 Text to image with any installed checkpoint: SD 1.5, SDXL, FLUX.1, FLUX.2 or Z-Image. The model

@@ -71,7 +71,7 @@ None.
   loaded: `total - room` is within 300 MB of `nvidia-smi`'s used memory minus ComfyUI's own
   process, and `comfy` is within 300 MB of ComfyUI's process in `nvidia-smi`.
 - Needs: nothing.
-- Ticket:
+- Ticket: #23
 
 ### [ ] S-2: The top bar shows free memory
 - Files: `appcode/iguana.py`, `appcode/ui/common.py` (`fmt_gb`), `appcode/static/iguana.css`.
@@ -80,7 +80,7 @@ None.
 - Check: smoke test: with ComfyUI up, `#status-label` matches
   `ComfyUI connected · \d+\.\d GB free of \d+\.\d`.
 - Needs: S-1.
-- Ticket:
+- Ticket: #24
 
 ### [ ] S-3: Generate warns when the job won't fit
 - Files: `services/vram.py`, `appcode/bff/studio.py`, `appcode/iguana.py`.
@@ -95,7 +95,7 @@ None.
   limit and with `figures` None. Smoke test: with `preflight` forced to warn, Generate shows
   the confirm; "Cancel" starts no job and uploads nothing; "Generate anyway" starts one.
 - Needs: S-1.
-- Ticket:
+- Ticket: #25
 
 ### [ ] S-4: A button frees ComfyUI's memory
 - Files: `client.py`, `appcode/bff/studio.py`, `appcode/iguana.py`, `appcode/static/iguana.css`.
@@ -107,7 +107,7 @@ None.
 - Check: unit tests: refused when the queue is busy, `/free` not called. By hand, after a
   generation: press the button, `comfy` in the tooltip drops below 0.5 GB within 5 s.
 - Needs: S-2.
-- Ticket:
+- Ticket: #26
 
 ### [ ] S-5: The docs describe it
 - Files: `comfyui-auto/CLAUDE.md`, `docs/wiki/troubleshooting.md`, `docs/wiki/modes.md`,
@@ -116,7 +116,7 @@ None.
   automated" is reworded: nothing is unloaded unless you press the button.
 - Check: every figure and string in the docs matches `services/vram.py`.
 - Needs: S-1 to S-4.
-- Ticket:
+- Ticket: #27
 
 ## Likely failures
 

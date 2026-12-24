@@ -13,16 +13,19 @@ card. If the text model is loaded too, they don't fit.
 
 - With AI Ecosystem: stop the text model first (`stack down koboldcpp`), or free ComfyUI's memory
   from the dashboard's VRAM screen.
-- After a big job, **ComfyUI keeps the model loaded**. If something else then can't start for
-  lack of memory, ask ComfyUI to let go (no restart needed):
+- The top bar shows how much GPU memory is free on the card, counting every program.
+- After a big job, **ComfyUI keeps the model loaded**, so the figure stays low. ComfyUI makes
+  room by itself for its next job, but another program may not start for lack of memory.
+  Press **Free memory** in the top bar to unload ComfyUI's models (no restart needed). It is
+  refused while ComfyUI is working on a job. Without the page:
 
   ```bash
   curl -X POST http://localhost:8188/free -H 'Content-Type: application/json' \
        -d '{"unload_models":true,"free_memory":true}'
   ```
 
-  Iguana Studio doesn't do this by itself: unloading another service's models without being
-  asked would be a surprise.
+  Iguana Studio never does this by itself: unloading models without being asked would be a
+  surprise.
 - Smaller models help: FLUX.1 as a Q4 GGUF instead of Q8, 960×544 instead of 1280×704 for video.
 
 ## Cancel didn't stop the job

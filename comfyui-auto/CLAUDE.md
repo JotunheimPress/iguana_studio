@@ -75,14 +75,15 @@ comfyui-auto/
 ├── services/
 │   ├── jobs.py          # job table, threads, params_for(), progress view/ETA (was in server.py)
 │   ├── models.py        # per-checkpoint recommended steps/CFG/size (was the page's CKPT_CONFIGS)
-│   └── meta.py          # each output's saved settings: <gallery>/.meta/<file>.json
+│   ├── meta.py          # each output's saved settings: <gallery>/.meta/<file>.json
+│   └── vram.py          # the card's GPU memory figures from ComfyUI's /system_stats
 ├── appcode/             # pytincture modules_path — the page
 │   ├── iguana.py        #   shell: top bar, layout, mode tabs, generate/upload, wiring
 │   ├── ui/              #   browser-only modules (see "The pytincture page")
 │   ├── bff/             #   studio.py (models, jobs, progress stream) · prompts.py · gallery.py
 │   ├── static/iguana.css#   served at /istatic
 │   └── wapyt-*.whl      #   the BROWSER's wapyt (git-ignored; dev_wheel.sh / the Containerfile)
-├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · test_cancel.py · test_meta.py · smoke.py (Playwright)
+├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · test_cancel.py · test_meta.py · test_vram.py · smoke.py (Playwright)
 ├── run.py               # CLI alternative (text2img / img2img / video only)
 ├── client.py            # ComfyUI API client: queue, poll /history, download /view
 ├── workflows/
@@ -584,8 +585,29 @@ The fix is to make ComfyUI let go, which it will do on request without a restart
 curl -X POST http://localhost:8188/free -H 'Content-Type: application/json' \
      -d '{"unload_models":true,"free_memory":true}'
 ```
-That reliably returns ~6 GB, after which KoboldCPP starts normally. This is deliberately **not**
-automated — a frontend silently stopping or unloading another service is surprising behaviour.
+That reliably returns ~6 GB, after which KoboldCPP starts normally. The top bar's **Free
+memory** button does the same. It is deliberately **not** automated — a frontend silently
+stopping or unloading another service is surprising behaviour.
+
+### GPU memory in the top bar
+
+Since 2026-12-24 (`VRAM_CHECK_PLAN.md`). The status label reads `ComfyUI connected · 7.2 GB free
+of 11.6`, refreshed by the 10 s status poll and when a job ends.
+
+- **The figures are the whole card's**, from ComfyUI's `/system_stats` first device
+  (`services/vram.py` `read()` → `{total, free, used}`, GiB shown as "GB"). The container has
+  no `nvidia-smi`. They match `nvidia-smi` within 0.1 GB.
+- **There is no "will it fit" warning, on purpose.** ComfyUI cannot say how much of the card
+  is its own: after an SDXL job `torch_vram_total` read 10 MB while its process held 6.9 GB.
+  So "what other programs hold" cannot be worked out, and plain free memory is low after every
+  job because ComfyUI keeps its model loaded. Don't rebuild the warning on those figures.
+- **`slow`**: `Studio.comfy_status()` returns `slow: true` when ComfyUI is there but did not
+  answer in 3 s (a heavy job). The dot stays green and the page keeps its last figures.
+- **Free memory** (`Studio.free_memory()` → `client.free_memory()`) is refused while ComfyUI's
+  queue has anything running or waiting, from any app (`client.queue_busy()`), and the button
+  is disabled during this page's own job. The figures lag the unload, so the server waits
+  until they stop falling (up to 6 s) before answering.
+- No figures (CPU device, or ComfyUI offline): the readout and the button are hidden.
 
 ## PuLID-FLUX (Person mode) — how it's wired
 
@@ -850,7 +872,7 @@ Plain HTTP (everything else is BFF — `/iguana/bff-docs` lists those):
 | POST | `/debug/workflow` | Dry-run a graph and return the JSON without queueing |
 
 BFF: `Studio` (`checkpoints`, `loras`, `comfy_status`, `generate(task, fields, upload_ids)`,
-`from_output`, `job`, `cancel`, `follow` — the stream), `Prompts` (`all`, `save`, `delete`), `Gallery`
+`from_output`, `job`, `cancel`, `free_memory`, `follow` — the stream), `Prompts` (`all`, `save`, `delete`), `Gallery`
 (`items`, `meta`, `delete`). `generate()` also takes `ui`, the page's control values. `generate()` coerces numbers itself (no `Form()` anymore).
 
 ## Key design decisions

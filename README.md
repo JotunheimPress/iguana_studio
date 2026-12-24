@@ -116,7 +116,8 @@ prompt composer, per-workflow tests and a Playwright smoke test of every mode).
 ## Known limitations
 
 - **VRAM is shared.** Flux Kontext, PuLID and WAN each want most of a 12 GB card. Stop the text
-  model first (`stack down koboldcpp`) if a job runs out of memory.
+  model first (`stack down koboldcpp`) if a job runs out of memory. The top bar shows the
+  card's free memory, and **Free memory** unloads ComfyUI's models.
 - **Jobs live in memory.** Restarting the container loses running and finished jobs (not their
   files).
 - **Pony Diffusion V6 XL ignores plain style words.** Type `score_9, score_8_up`-style tags into

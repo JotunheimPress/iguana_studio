@@ -1,12 +1,13 @@
-# GPU memory: a readout in the top bar and a warning before a job that won't fit
+# GPU memory: a readout in the top bar and a button to free it
 
-Status: approved 2026-12-23
+Status: approved 2026-12-24 (first approved 2026-12-23; changed after S-1's check, see D-8)
 
-The top bar shows how much GPU memory is free. When you press Generate and other programs
-hold too much of the card for that kind of job, the page says so first and lets you go on or
-stop. Today a job that doesn't fit runs out of memory or crawls for minutes, and the only clue
-is in the troubleshooting page. A "Free ComfyUI memory" button replaces the `curl` command
-that page gives.
+The top bar shows how much GPU memory is free on the card, and a "Free memory" button
+unloads ComfyUI's models, replacing the `curl` command in the troubleshooting page. Today
+the only clue that the card is full is a job that runs out of memory or crawls.
+
+The first version of this plan also warned before a job that would not fit. That was
+dropped: see D-8.
 
 ## Today
 
@@ -28,32 +29,26 @@ that page gives.
 
 - **D-1: All figures come from ComfyUI's `/system_stats`, first device.** It is the only
   source the container has. If the device list is empty or the fields are missing, the
-  readout is hidden and no warning is given. (Claude)
-- **D-2: Three figures, in bytes.** `total` = `vram_total`. `comfy` = `torch_vram_total -
-  torch_vram_free` (what ComfyUI's own models hold, which it gives up when a new job needs
-  the room). `others` = `total - vram_free - comfy`, never below 0 (the text model, the
-  desktop). `room` = `total - others`: what a job can have. If wrong, the warning fires at the
-  wrong time; S-1's check compares the figures with `nvidia-smi` to catch that. (Claude)
-- **D-3: What a job needs is a fixed table of estimates, in GB.** SD 1.5: 3. SDXL: 7. FLUX,
-  FLUX.2 and Z-Image: 6. Edit: 7. Person: 10. Animate: 10. Edit and Animate come from
-  `CLAUDE.md`; the rest are my estimates. The FLUX figure is kept low on purpose: `CLAUDE.md`
-  records FLUX schnell Q4 running in 24 s with the text model loaded, because ComfyUI moves
-  part of a model to system memory when it must. This is the weakest part of the plan. File sizes
-  would be better but can't be read (Today). If wrong, a warning shows when the job would have
-  fitted, or is missing when it wouldn't; the user can always go on. (Claude)
-- **D-4: The warning is a confirm, never a block.** It shows when `need > room`. Buttons:
-  "Generate anyway" and "Cancel". It appears before any upload. (Claude)
-- **D-5: The top bar reads `ComfyUI connected · 7.2 GB free of 11.6`**, where free is `room`,
-  with a tooltip giving the split (ComfyUI's models, other programs). It refreshes with the
+  readout and the button are hidden. (Claude)
+- **D-2: Two figures for the whole card, in bytes: `total` = `vram_total`, `free` =
+  `vram_free`, and `used` = their difference.** Every program is included. Checked against
+  `nvidia-smi`: within 0.1 GB, idle and with models loaded. (Claude; changed by D-8)
+- **D-3, D-4: dropped** (the table of what a job needs, and the warning). See D-8.
+- **D-5: The top bar reads `ComfyUI connected · 7.2 GB free of 11.6`**, with a tooltip saying
+  what is in use and that it includes the models ComfyUI keeps loaded. It refreshes with the
   existing 10 s poll and when a job ends. (Claude)
 - **D-6: "Free ComfyUI memory" is a button in the top bar, next to the readout.** It sends
   `POST /free {"unload_models": true, "free_memory": true}` and refreshes the readout. It is
   disabled while a job from this page runs, and refused server-side while ComfyUI's queue has
-  anything running or waiting, since unloading under a running job breaks it. It is not offered
-  in the warning: ComfyUI already makes room among its own models, so it would not help
-  there. It helps other programs start afterwards. (Claude)
-- **D-7: No new settings.** The table and the wording live in one module,
-  `services/vram.py`. (Claude)
+  anything running or waiting, since unloading under a running job breaks it. It helps
+  other programs start afterwards; ComfyUI makes room for its own jobs by itself. (Claude)
+- **D-7: No new settings.** (Claude)
+- **D-8: No warning before a job.** ComfyUI cannot say how much of the card is its own. After
+  an SDXL job its torch figures read 10 MB while its process held 6.9 GB; after FLUX, 6.5 GB
+  against 8.5 GB. A warning built on them would blame "other programs" for ComfyUI's own
+  models. The container has no other source: `nvidia-smi` inside a container lists no
+  processes. A warning on plain free memory would fire after almost every job, since ComfyUI
+  keeps its last model loaded. (user, 2026-12-24, from the options I gave)
 
 ## Open questions
 
@@ -61,19 +56,20 @@ None.
 
 ## Steps
 
-### [ ] S-1: The server reports GPU memory
+### [x] S-1: The server reports GPU memory
 - Files: `client.py`, `services/vram.py` (new), `appcode/bff/studio.py`.
-- Interfaces: `client.system_stats() -> dict | None` (None when ComfyUI is down or answers
-  badly; `is_running()` uses it). `vram.read(stats) -> {"total", "comfy", "others", "room"} |
-  None` (D-2). `Studio.comfy_status()` gains `"vram": {...} | None`; `running` is unchanged.
-- Check: unit tests for `vram.read` with a real `/system_stats` answer, an empty device list,
-  missing fields, and figures that would go negative. By hand, with ComfyUI up and a model
-  loaded: `total - room` is within 300 MB of `nvidia-smi`'s used memory minus ComfyUI's own
-  process, and `comfy` is within 300 MB of ComfyUI's process in `nvidia-smi`.
+- Interfaces: `client.system_stats() -> dict | None` (None when ComfyUI is down, slow or
+  answers badly). `vram.read(stats) -> {"total", "free", "used"} | None` (D-2).
+  `Studio.comfy_status()` gains `"vram": {...} | None` and `"slow": bool`; `running` is unchanged.
+- Check: unit tests for `vram.read` with a real-shaped answer, an empty device list, missing
+  fields and out-of-range figures. By hand, with ComfyUI up: `used` is within 300 MB of
+  `nvidia-smi`'s used memory, idle and with a model loaded.
 - Needs: nothing.
 - Ticket: #23
+- Done 2026-12-24: pytest tests → 274 passed. Idle: app 1758 MiB used, nvidia-smi 1758. FLUX
+  loaded: app 10050, nvidia-smi 10068.
 
-### [ ] S-2: The top bar shows free memory
+### [x] S-2: The top bar shows free memory
 - Files: `appcode/iguana.py`, `appcode/ui/common.py` (`fmt_gb`), `appcode/static/iguana.css`.
 - Values: text and tooltip as D-5; one decimal; "GB" means GiB (1024³), as `nvidia-smi` and
   the stack dashboard show it. Hidden when `vram` is None or ComfyUI is offline.
@@ -81,23 +77,13 @@ None.
   `ComfyUI connected · \d+\.\d GB free of \d+\.\d`.
 - Needs: S-1.
 - Ticket: #24
+- Done 2026-12-24: tests/smoke.py with SMOKE_GENERATE=1 → PASS; label read
+  "ComfyUI connected · 9.9 GB free of 11.6".
 
-### [ ] S-3: Generate warns when the job won't fit
-- Files: `services/vram.py`, `appcode/bff/studio.py`, `appcode/iguana.py`.
-- Interfaces: `vram.need(task, fields) -> int` bytes (D-3; base from
-  `workflows.defaults.base_of(fields["checkpoint"])` for `text2img` and `img2img`).
-  `vram.warning(task, fields, figures) -> str | None`. `Studio.preflight(task, fields) ->
-  {"ok": True, "warning": str | None}`; any failure to read memory gives `warning: None`.
-- Values: wording, with the mode's name: "Edit needs about 7 GB of GPU memory, and other
-  programs are using 5.9 GB of the card's 11.6. It may run out of memory or be very slow.
-  Stopping the text model usually frees enough." Title: the mode's name.
-- Check: unit tests for `need` across every task and base, and `warning` on each side of the
-  limit and with `figures` None. Smoke test: with `preflight` forced to warn, Generate shows
-  the confirm; "Cancel" starts no job and uploads nothing; "Generate anyway" starts one.
-- Needs: S-1.
-- Ticket: #25
+### S-3: dropped (Generate warns when the job won't fit)
+- See D-8. Ticket #25 is closed as not planned.
 
-### [ ] S-4: A button frees ComfyUI's memory
+### [x] S-4: A button frees ComfyUI's memory
 - Files: `client.py`, `appcode/bff/studio.py`, `appcode/iguana.py`, `appcode/static/iguana.css`.
 - Interfaces: `client.free_memory()` (POST `/free`, timeout 10); `client.queue_busy() -> bool`
   (GET `/queue`); `Studio.free_memory() -> {"ok", "error"?, "vram"}`.
@@ -105,38 +91,45 @@ None.
   "ComfyUI is working on a job. Try again when it has finished." Success toast: "ComfyUI's
   memory is freed."
 - Check: unit tests: refused when the queue is busy, `/free` not called. By hand, after a
-  generation: press the button, `comfy` in the tooltip drops below 0.5 GB within 5 s.
+  generation: press the button, and ComfyUI's process in `nvidia-smi` drops below 0.5 GB.
 - Needs: S-2.
 - Ticket: #26
+- Done 2026-12-24: unit tests pass. In the page after a FLUX job: readout 1.4 → 9.9 GB free,
+  nvidia-smi 10553 → 1873 MiB used, ComfyUI's process 8476 → 284 MiB.
 
-### [ ] S-5: The docs describe it
-- Files: `comfyui-auto/CLAUDE.md`, `docs/wiki/troubleshooting.md`, `docs/wiki/modes.md`,
+### [x] S-5: The docs describe it
+- Files: `comfyui-auto/CLAUDE.md`, `docs/wiki/troubleshooting.md`, `docs/wiki/getting-started.md`,
   `docs/wiki/architecture.md`, `README.md` (the "VRAM is shared" line).
 - Values: the `curl` command stays in troubleshooting as the way without the page. "Not
   automated" is reworded: nothing is unloaded unless you press the button.
 - Check: every figure and string in the docs matches `services/vram.py`.
-- Needs: S-1 to S-4.
+- Needs: S-1, S-2, S-4.
 - Ticket: #27
+- Done 2026-12-24: strings in the docs compared with `appcode/iguana.py` and `services/vram.py`.
 
 ## Likely failures
 
 1. ComfyUI is slow to answer `/system_stats` during a heavy job → the readout keeps its last
-   value and the dot stays green; `preflight` gives no warning after 3 s → S-1 unit test with
-   a timeout, S-3.
+   value and the dot stays green (`slow`) → S-1 unit test with a timeout.
 2. ComfyUI runs on a device with no memory figures (CPU, or a build that reports 0) → readout
-   hidden, no warning → S-1.
+   and button hidden → S-1.
 3. A job from another app is running in ComfyUI when "Free memory" is pressed → refused with
    the message in S-4 → S-4.
-4. The estimate is too high for a small quantised model and warns on every job → the user
-   goes on each time; the table is one place to correct → S-3, and see Not doing.
 
 ## Not doing
 
-- Blocking a job, or stopping or unloading anything automatically.
-- A "don't warn me again" setting. Add it if the warnings turn out to be noise.
-- Reading model file sizes for exact needs: it needs the model folders mounted, or a change
-  in the stack.
+- A warning before a job (D-8), blocking a job, or stopping or unloading anything automatically.
 - Stopping the text model from this page: that belongs to the stack dashboard.
 - Memory figures on the job card while a job runs.
 
 ## Decided while building
+
+- **D-9: `comfy_status` says `slow` when ComfyUI is there but did not answer in 3 s**, and
+  `is_running()` counts a timeout as running. Without it the dot went red during a heavy job
+  and the page could not tell "keep the last figures" from "no figures". (Claude)
+- **D-10: After freeing, the server waits until the figures stop falling, up to 6 s.** One
+  second after `/free` ComfyUI still showed 4.1 GB in use; it was 9 MB two seconds later.
+  (Claude)
+- **D-11: The readout says "free", meaning free on the card right now.** After a job it is
+  low because ComfyUI keeps its model loaded; the tooltip says so. Cost if wrong: a low figure
+  reads as "no room" when ComfyUI would make room. (Claude)

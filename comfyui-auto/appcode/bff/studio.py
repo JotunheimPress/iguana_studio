@@ -41,9 +41,40 @@ class Studio:
         return {"ok": not r.get("error"), "loras": r.get("loras") or [], "error": r.get("error")}
 
     def comfy_status(self) -> dict:
+        """`vram` is services.vram.read()'s figures, or None when ComfyUI gives none.
+        `slow` means ComfyUI is there but did not answer in time: the page keeps what it had."""
         import client
+        from services import vram
 
-        return {"ok": True, "running": bool(client.is_running())}
+        stats = client.system_stats()
+        if stats is not None:
+            return {"ok": True, "running": True, "vram": vram.read(stats), "slow": False}
+        running = bool(client.is_running())
+        return {"ok": True, "running": running, "vram": None, "slow": running}
+
+    def free_memory(self) -> dict:
+        """Unload ComfyUI's models from the GPU. Refused while ComfyUI is working."""
+        import time
+
+        import client
+        from services import vram
+
+        try:
+            if client.queue_busy():
+                return {"ok": False, "error": vram.BUSY}
+            client.free_memory()
+        except Exception as e:                              # noqa: BLE001
+            return {"ok": False, "error": f"ComfyUI did not free its memory: {e}"}
+        # The figures lag the unload by a few seconds: wait until they stop falling.
+        figures = vram.read(client.system_stats())
+        for _ in range(6):
+            time.sleep(1.0)
+            now = vram.read(client.system_stats())
+            settled = not now or not figures or figures["used"] - now["used"] < 64 * 1024 ** 2
+            figures = now
+            if settled:
+                break
+        return {"ok": True, "vram": figures}
 
     def generate(self, task: str, fields: dict, upload_ids: list | None = None,
                  ui: dict | None = None) -> dict:

@@ -13,7 +13,7 @@ from pyodide.ffi import to_js
 from wapyt import CellConfig, LayoutConfig, MainWindow, message
 
 from bff.studio import Studio
-from ui.common import by_id, load_state, proxy, save_state, spawn, toast
+from ui.common import by_id, failed, fmt_gb, load_state, proxy, save_state, spawn, toast
 from ui.gallery import GalleryView, ItemMenu, gallery_html
 from ui.jobs import JobView, output_html
 from ui.loras import LORA_MODES, LoraStack
@@ -68,7 +68,9 @@ class Iguana(MainWindow):
         self.get_cell("top").getContainer().innerHTML = (
             '<div class="topbar"><h1>Iguana <span>Studio</span></h1>'
             '<div class="flex-gap"><div class="status-dot" id="status-dot"></div>'
-            '<span class="status-label" id="status-label">Connecting…</span></div>'
+            '<span class="status-label" id="status-label">Connecting…</span>'
+            '<button class="btn-free" id="free-btn" hidden '
+            'title="Unload ComfyUI\'s models from the GPU">Free memory</button></div>'
             '<div class="topbar-right"><button class="btn-generate" id="top-gen-btn">Generate'
             '</button></div></div>')
         tabs = "".join(f'<div class="mode-tab" data-mode="{m}">{label}</div>' for m, label in MODES)
@@ -81,6 +83,7 @@ class Iguana(MainWindow):
 
         self.comfy_up = False
         self.busy = False
+        self.vram = None                         # services.vram.read()'s figures, when known
         self.sidebar = Sidebar(lambda: self.mode)
         self.sidebar.mount()
         self.loras = LoraStack()
@@ -96,6 +99,7 @@ class Iguana(MainWindow):
         by_id("output-area").addEventListener("click", proxy(self._on_result_click))
         by_id("mode-tabs").addEventListener("click", proxy(self._on_tab))
         by_id("top-gen-btn").addEventListener("click", proxy(lambda e: spawn(self.generate(), "generate")))
+        by_id("free-btn").addEventListener("click", proxy(lambda e: spawn(self.free_memory(), "free memory")))
         self._show_mode()
         self.check_comfy()
         js.setInterval(proxy(lambda: self.check_comfy()), COMFY_POLL_MS)
@@ -191,6 +195,7 @@ class Iguana(MainWindow):
         btn = by_id("top-gen-btn")
         btn.disabled = self.busy
         btn.textContent = "Generating…" if self.busy else "Generate"
+        by_id("free-btn").disabled = self.busy   # unloading under our own job would break it
 
     def _set_busy(self, busy: bool):
         self.busy = busy
@@ -198,6 +203,7 @@ class Iguana(MainWindow):
 
     def _job_finished(self, ok: bool):
         self._set_busy(False)
+        self.check_comfy()                       # the job changed what is loaded
         if ok:
             spawn(self.gallery.load(), "gallery refresh")
 
@@ -268,7 +274,38 @@ class Iguana(MainWindow):
 
     async def _check_comfy(self):
         r = await Studio().comfy_status_async()
-        up = bool(isinstance(r, dict) and r.get("running"))
+        r = r if isinstance(r, dict) else {}
+        up = bool(r.get("running"))
         self.comfy_up = up
         by_id("status-dot").classList.toggle("online", up)
-        by_id("status-label").textContent = "ComfyUI connected" if up else "ComfyUI offline"
+        if not (up and r.get("slow")):           # slow = busy, not gone: keep the last figures
+            self.vram = r.get("vram") if up else None
+        self._show_vram()
+
+    def _show_vram(self):
+        v = self.vram if self.comfy_up and isinstance(self.vram, dict) else None
+        label = by_id("status-label")
+        if not self.comfy_up:
+            label.textContent, label.title = "ComfyUI offline", ""
+        elif v is None:
+            label.textContent, label.title = "ComfyUI connected", ""
+        else:
+            label.textContent = (f"ComfyUI connected · {fmt_gb(v['free'])} GB free of "
+                                 f"{fmt_gb(v['total'])}")
+            label.title = (f"GPU memory in use: {fmt_gb(v['used'])} GB, by every program on the "
+                           "card. That includes the models ComfyUI keeps loaded, which it "
+                           "swaps out by itself when a job needs the room.")
+        by_id("free-btn").hidden = v is None
+
+    async def free_memory(self):
+        btn = by_id("free-btn")
+        btn.disabled = True
+        try:
+            r = await Studio().free_memory_async()
+        finally:
+            btn.disabled = self.busy
+        if failed(r, "free ComfyUI's memory"):
+            return
+        self.vram = r.get("vram")
+        self._show_vram()
+        toast("ComfyUI's memory is freed.")

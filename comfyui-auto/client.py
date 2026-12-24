@@ -22,6 +22,33 @@ def is_running() -> bool:
         return True
     except requests.exceptions.ConnectionError:
         return False
+    except requests.exceptions.Timeout:
+        return True                       # busy, not gone: a heavy job can hold the answer up
+
+
+def system_stats(timeout: float = 3) -> dict | None:
+    """ComfyUI's /system_stats, or None when it is down, slow or answers something else."""
+    try:
+        resp = requests.get(f"{COMFY_URL}/system_stats", timeout=timeout)
+        data = resp.json() if resp.ok else None
+    except (requests.exceptions.RequestException, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def queue_busy() -> bool:
+    """Whether ComfyUI has anything running or waiting, from any app."""
+    resp = requests.get(f"{COMFY_URL}/queue", timeout=5)
+    resp.raise_for_status()
+    q = resp.json()
+    return bool(q.get("queue_running") or q.get("queue_pending"))
+
+
+def free_memory() -> None:
+    """Ask ComfyUI to unload its models and give the GPU memory back."""
+    resp = requests.post(f"{COMFY_URL}/free",
+                         json={"unload_models": True, "free_memory": True}, timeout=10)
+    resp.raise_for_status()
 
 
 def upload_image(image_path: str | Path) -> str:

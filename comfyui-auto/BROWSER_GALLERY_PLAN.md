@@ -180,12 +180,14 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   `pytest tests` → 298 passed; `tests/smoke.py` → PASS with a generated image against the stand-in, and read-only
   against the real ComfyUI. No image was made on the GPU with this page yet (S-7's check by hand).
 
-### [ ] S-5: Saved prompts are kept in the store
+### [x] S-5: Saved prompts are kept in the store
 - Files: `ui/sidebar.py`; `bff/prompts.py` and the write functions in `server.py` go.
 - Values: the picker, names, confirms and limits (name 80, field 4000 characters) stay as they are.
 - Check: `tests/browser.py`: save, reload, load, overwrite, delete; a second profile sees none.
 - Needs: S-3
 - Ticket: #35
+- Done 2026-12-26: `tests/browser.py` → PASS, 0 failed, with the prompt check in browser storage and in a folder;
+  `pytest tests` → 298 passed. `server.list_prompts()` stays, read only, for S-6.
 
 ### [ ] S-6: Export, import, and bringing in the old gallery
 - Files: `appcode/static/zip.js` (new), `ui/gallery.py`, `ui/store.py`, `static/iguana.css`, `bff/legacy.py` (new),

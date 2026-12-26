@@ -118,6 +118,7 @@ class Iguana(MainWindow):
         store.on_change(lambda: self._store_changed())
         await self.place.refresh()
         await self.gallery.load()                # the header's count
+        await self.sidebar.load_saved()
         await self.panels.load_checkpoints()
         await self.loras.load()
         spawn(self.place.move(), "move to folder")
@@ -143,6 +144,7 @@ class Iguana(MainWindow):
                 self.changed = False
                 await self.place.refresh()
                 await self.gallery.load()
+                await self.sidebar.load_saved()
                 await self.jobs.retry()
         finally:
             self.refreshing = False

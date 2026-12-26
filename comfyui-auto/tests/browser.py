@@ -742,6 +742,51 @@ async def page_actions_work(ctx, url, server, place):
     same(await pg.locator(f".output-card[data-file='{names[1]}']").count(), 0, "its card")
 
 
+@check(both=True)
+async def page_keeps_saved_prompts(ctx, url, server, place):
+    pg = await page(ctx, url, place=place)
+
+    async def save(text: str, name: str = "") -> None:
+        await pg.fill("#f-extra", text)
+        await pg.click("#sp-save")
+        await pg.wait_for_selector(".wapyt-msg-overlay input")
+        if name:
+            await pg.fill(".wapyt-msg-overlay input", name)
+        await pg.click(".wapyt-msg-btn-primary")
+    listed = "[...document.querySelectorAll('#saved-prompts option')].slice(1).map(o => o.value)"
+    await save("a castle, at dusk")                                                # named after its text
+    await pg.wait_for_function("document.getElementById('saved-prompts').value === 'a castle'")
+    await save("a harbour", "sea \"view\" <b>")
+    await pg.wait_for_function("document.getElementById('saved-prompts').options.length === 3")
+    await pg.reload()
+    await loaded(pg)
+    same(await pg.evaluate(listed), ["sea \"view\" <b>", "a castle"], "after a reload, last saved first")
+    await pg.select_option("#saved-prompts", "a castle")                           # over another prompt: asks
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.wait_for_function("document.getElementById('f-extra').value === 'a castle, at dusk'")
+    # Overwriting the picked one asks nothing; a store change elsewhere keeps the pick.
+    await save("a castle at noon")
+    await until(pg, "async () => (await S.prompts())[0].fields['f-extra'] === 'a castle at noon'")
+    two = await page(ctx, url) if place == "browser" else None
+    if two:
+        same(await two.evaluate(listed), ["a castle", "sea \"view\" <b>"], "another tab")
+        await two.evaluate("S.removePrompt('sea \"view\" <b>')")
+    else:
+        await pg.evaluate("S.removePrompt('sea \"view\" <b>')")
+    await pg.wait_for_function("document.getElementById('saved-prompts').options.length === 2")
+    same(await pg.input_value("#saved-prompts"), "a castle", "still picked")
+    await save("x" * 4001)
+    await pg.wait_for_function("document.body.textContent.includes('too long to save')")
+    await pg.click("#sp-del")
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.wait_for_function("document.getElementById('saved-prompts').options.length === 1")
+    same((await pg.evaluate("S.prompts()"), await pg.input_value("#f-extra")), ([], "x" * 4001), "deleted; the text stays")
+    other = await ctx.browser.new_context()
+    fresh = await page(other, url)
+    same(await fresh.evaluate(listed), [], "another profile")
+    await other.close()
+
+
 @check()
 async def page_plays_a_video(ctx, url, server, place):
     if not Comfy.video:

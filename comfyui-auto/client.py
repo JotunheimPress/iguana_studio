@@ -52,11 +52,15 @@ def free_memory() -> None:
 
 
 def upload_image(image_path: str | Path) -> str:
-    """Upload a local image to ComfyUI's input folder. Returns the server filename."""
+    """Upload a source image for one job. Returns the name LoadImage takes.
+
+    It goes to ComfyUI's temp folder, which ComfyUI empties whenever it starts or stops, not to
+    `input/`, where every source ever used would stay. `[temp]` is ComfyUI's own notation.
+    """
     with open(image_path, "rb") as f:
-        resp = requests.post(f"{COMFY_URL}/upload/image", files={"image": f})
+        resp = requests.post(f"{COMFY_URL}/upload/image", files={"image": f}, data={"type": "temp"})
     resp.raise_for_status()
-    return resp.json()["name"]
+    return resp.json()["name"] + " [temp]"
 
 
 def queue_prompt(workflow: dict, client_id: str | None = None) -> str:
@@ -139,13 +143,16 @@ def _collect_output_items(result: dict) -> list[dict]:
     return items
 
 
-def download_outputs(result: dict, save_dir: str | Path = "outputs") -> list[Path]:
-    """Download every output file from a completed job result."""
+def download_outputs(result: dict, save_dir: str | Path = "outputs", rename=None,
+                     discard=None) -> list[Path]:
+    """Download every output file from a completed job result. `rename(name)` gives the name
+    to save each one under; without it ComfyUI's own is kept. `discard(item)` is called for each
+    file once all of them are saved here."""
     save_dir = Path(save_dir)
     save_dir.mkdir(parents=True, exist_ok=True)
 
-    paths = []
-    for item in _collect_output_items(result):
+    paths, items = [], _collect_output_items(result)
+    for item in items:
         params = {
             "filename": item["filename"],
             "subfolder": item.get("subfolder", ""),
@@ -153,10 +160,12 @@ def download_outputs(result: dict, save_dir: str | Path = "outputs") -> list[Pat
         }
         resp = requests.get(f"{COMFY_URL}/view", params=params)
         resp.raise_for_status()
-        out_path = save_dir / item["filename"]
+        out_path = save_dir / (rename(item["filename"]) if rename else item["filename"])
         out_path.write_bytes(resp.content)
         paths.append(out_path)
 
+    for item in items if discard else ():
+        discard(item)
     return paths
 
 
@@ -260,6 +269,8 @@ def run_workflow(
     on_progress=None,
     on_queued=None,
     should_stop=None,
+    rename=None,
+    discard=None,
 ) -> list[Path]:
     """Queue a workflow, wait for it, download results. Returns saved file paths.
 
@@ -270,7 +281,8 @@ def run_workflow(
 
     `on_queued(prompt_id)` is called once ComfyUI has the job — the id `cancel` needs.
     `should_stop()` is asked while waiting; when it says yes this raises Cancelled, and
-    nothing is downloaded even if the job finished in the meantime.
+    nothing is downloaded even if the job finished in the meantime. `rename` and `discard` as
+    in `download_outputs`; a cancelled job that finished anyway has its files discarded too.
     """
     if not is_running():
         raise ConnectionError(
@@ -297,6 +309,8 @@ def run_workflow(
     print("Waiting for completion (this may take a while)...")
     result = wait_for_completion(prompt_id, timeout=timeout, should_stop=should_stop)
     if should_stop is not None and should_stop():
+        for item in _collect_output_items(result) if discard else ():
+            discard(item)
         raise Cancelled(prompt_id)
 
     status = result.get("status", {})
@@ -304,7 +318,7 @@ def run_workflow(
         msgs = [m for m in status.get("messages", []) if m[0] == "execution_error"]
         raise RuntimeError(f"Workflow failed: {msgs}")
 
-    paths = download_outputs(result, save_dir)
+    paths = download_outputs(result, save_dir, rename, discard)
     for p in paths:
         print(f"  Saved → {p}")
     return paths

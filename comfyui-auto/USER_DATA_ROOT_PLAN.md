@@ -2,6 +2,9 @@
 
 Status: approved 2026-12-06
 
+> **Replaced for the page, 2026-12-26:** the gallery is now kept by each browser (`BROWSER_GALLERY_PLAN.md`), which
+> replaces D-1 here. The folder below is still where `run.py` saves and where the old gallery is.
+
 The images and videos you generate go to `~/jotunheimPress/iguana_studio/gallery/` instead of
 `comfyui-auto/outputs/` inside the repo. They are then where every JotunheimPress app keeps
 what you make, they survive `stack frontend remove iguana_studio`, and you can find them

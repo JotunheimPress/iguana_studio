@@ -56,10 +56,56 @@ Images made before this feature have no saved settings, so their menu has no Reu
 
 ## The gallery
 
-The gallery strip under the results opens into a grid of everything in your gallery folder
-(`~/jotunheimPress/iguana_studio/gallery/`), newest
-first, filling the whole workspace. It loads only the tiles in view, using small thumbnails, so
-thousands of images scroll smoothly. Generating, or picking a source from it, closes it again.
+The gallery strip under the results opens into a grid of everything you made, newest first, filling
+the whole workspace. It loads only the tiles in view, so thousands of images scroll smoothly.
+Generating, or picking a source from it, closes it again.
+
+## Where your images are
+
+**On your own computer, not on the server.** The gallery's header says which of two places it is:
+
+| Header | Where | When |
+|---|---|---|
+| `Pictures/Iguana Studio` | a real folder: images and videos as ordinary files | you chose a folder |
+| `This browser` | the browser's own storage | until you do, or where a folder isn't possible |
+
+Each browser on each computer has its own gallery, and there is no syncing. With browser storage, the
+address counts too: `http://localhost:7862` and `http://<name>.local:7862` are two galleries.
+
+### Choosing a folder
+
+Press **Choose a folder…** in the gallery's header (it is also offered on your first visit), pick your
+**Pictures** folder and allow it to edit files. Iguana Studio makes its own `Iguana Studio` folder in it and
+moves what was in browser storage there.
+
+- It works in **Chrome, Edge and Brave on a computer**, at `https://` or `http://localhost`. Firefox, Safari,
+  phones, tablets and plain `http://` addresses use browser storage. It was tested on Linux, not on Windows:
+  if it fails there, please [open an issue](https://github.com/JotunheimPress/iguana_studio/issues).
+- After a restart the browser may ask again: press **Reconnect**. "Allow on every visit" stops that.
+- The folder is the gallery: files you delete, add or rename there change in the page too. Settings and
+  saved prompts are in `iguana-data` inside it. Back it up like any folder.
+- If the folder is gone, choose another, or press **Use this browser instead**.
+
+If the browser won't let you choose Pictures, see
+[The browser refuses my Pictures folder](troubleshooting.md#the-browser-refuses-my-pictures-folder).
+
+### Backing up browser storage
+
+**Clearing the browser's data for this site deletes a gallery kept in the browser**, and Safari may do so by
+itself after a week without a visit. **Export all** makes a `.zip` of everything, saved prompts included (one
+for each GB). **Import** adds an export to any gallery, and skips what is already there.
+
+### If saving fails
+
+The server keeps a finished image or video until your browser has saved it, for **24 hours at most**. You can
+close the page during a job and open it later in the same browser. When there is no room, the result says
+so and has a **Download** button. Delete something and it is saved after all.
+
+### The old gallery on the server
+
+Older versions kept one gallery on the server. Each browser is asked once whether to copy it, and **Copy from
+server** stays in the header until everything was copied. The server's files are never changed or
+deleted; once you have your copy, you can delete `~/jotunheimPress/iguana_studio/gallery/` yourself.
 
 ## The viewer
 
@@ -83,5 +129,5 @@ under the image shows what made it. Videos play with the usual controls and can'
 
 ## Deleting
 
-Delete removes the file (with its thumbnail and its saved settings) from your gallery folder, from the gallery and from the
+Delete removes the file and its saved settings from your folder or browser, from the gallery and from the
 results at once. It can't be undone.

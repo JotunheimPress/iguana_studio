@@ -38,6 +38,17 @@ def proxy(fn):
     return p
 
 
+async def load_script(src: str) -> None:
+    """Add a plain JavaScript file to the page and wait for it."""
+    done = asyncio.get_event_loop().create_future()
+    el = js.document.createElement("script")
+    el.onload = create_proxy(lambda _e: done.done() or done.set_result(None))
+    el.onerror = create_proxy(lambda _e: done.done() or done.set_exception(RuntimeError(f"{src} did not load")))
+    el.src = src
+    js.document.head.appendChild(el)
+    await done
+
+
 def esc(value) -> str:
     return html.escape(str(value if value is not None else ""), quote=True)
 

@@ -39,8 +39,33 @@ decoding a long video can take a little longer to stop.
 
 ## Jobs disappeared after a restart
 
-Jobs are kept in memory only. Restarting the container loses running and finished jobs; the
-files already saved to your gallery stay.
+Jobs are kept in memory only, so restarting the container loses the running ones. A finished job is still
+collected by the browser that started it, and what is in your gallery is on your own computer.
+
+## The browser refuses my Pictures folder
+
+"This folder contains system files", or nothing happens after you pick it: on Linux the browser is probably a
+**Flatpak that can't see your Pictures folder**. Allow it, then restart the browser:
+
+```bash
+flatpak override --user --filesystem=xdg-pictures com.brave.Browser      # Brave
+flatpak override --user --filesystem=xdg-pictures com.google.Chrome      # Chrome
+flatpak override --user --filesystem=xdg-pictures com.microsoft.Edge     # Edge
+```
+
+To undo it, use `--nofilesystem=xdg-pictures` in the same command. Until then, your images are kept in the
+browser and nothing is lost.
+
+## My gallery is empty
+
+The gallery belongs to one browser on one computer, and with browser storage also to one address. Open the
+page the way you did before. If the header has a **Reconnect** button, press it. If you cleared the browser's
+data, only an export or your folder has the images.
+
+## An image was not saved
+
+The result says why. The server keeps it for 24 hours: press **Download**, or make room by deleting something,
+and it is saved by itself.
 
 ## The model ignores my style words
 

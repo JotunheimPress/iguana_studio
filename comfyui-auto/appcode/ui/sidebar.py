@@ -6,7 +6,7 @@ via `get_mode()` so the preview shows what the mode will actually send.
 Saved prompts behave as on the classic page: picking one loads it (asking first if the
 sidebar holds a different, non-empty prompt); Save asks for a name and overwrites by name
 after a confirm; ✕ deletes. They hold the sidebar plus the negative prompt — never the
-model, LoRAs or sampler settings.
+model, LoRAs or sampler settings — and are kept where the gallery is (ui/store.py).
 """
 from __future__ import annotations
 
@@ -14,11 +14,11 @@ import js
 
 from wapyt import message
 
-from bff.prompts import Prompts
-from ui.common import by_id, esc, failed, load_state, proxy, save_state, spawn
+from ui.common import by_id, esc, load_state, proxy, save_state, spawn, toast
 from ui.loras import loras_html
 from ui.modifiers import SECTIONS
 from ui.prompt import PROMPT_FIELDS, SAVED_PROMPT_FIELDS, SIDEBAR_UNUSED, active_prompt
+from ui.store import StoreError, store
 
 
 def _select_html(fid: str, groups) -> str:
@@ -59,6 +59,7 @@ class Sidebar:
     def __init__(self, get_mode) -> None:
         self.get_mode = get_mode
         self.saved: list = []
+        self.rendered = False                    # the picker shows self.saved
 
     # --- wiring ------------------------------------------------------------------
     def mount(self) -> None:
@@ -71,7 +72,6 @@ class Sidebar:
         by_id("sp-del").addEventListener("click", proxy(lambda e: spawn(self.delete_prompt(), "delete prompt")))
         by_id("saved-prompts").addEventListener("change", proxy(self._on_pick))
         self.restore()
-        spawn(self.load_saved(), "saved prompts")
 
     def _on_field(self, ev) -> None:
         if ev.target.getAttribute("data-pf"):
@@ -146,9 +146,20 @@ class Sidebar:
         sel.value = select
         by_id("sp-del").disabled = not bool(str(sel.value))
 
-    async def load_saved(self, select: str = "") -> None:
-        r = await Prompts().all_async()
-        self.saved = r.get("prompts") or [] if isinstance(r, dict) else []
+    async def load_saved(self, select: str | None = None) -> None:
+        """Read the list again; `select` None keeps the pick. Also called whenever the store
+        changes, so an unchanged list is left alone: the picker may be open."""
+        try:
+            saved = list(await store.prompts() or [])
+        except StoreError as exc:
+            saved = []
+            if exc.code == "damaged":
+                toast(f"The saved prompts could not be read: {exc}", kind="error", timeout_ms=9000)
+        if select is None:
+            if saved == self.saved and self.rendered:
+                return
+            select = str(by_id("saved-prompts").value)
+        self.saved, self.rendered = saved, True
         self._render_saved(select)
 
     def _on_pick(self, _ev) -> None:
@@ -194,8 +205,10 @@ class Sidebar:
             if not await message.confirm(f'A saved prompt called "{name}" already exists. '
                                          "Overwrite it?", title="Save prompt", ok_text="Overwrite"):
                 return
-        r = await Prompts().save_async(name, {k: f[k] for k in SAVED_PROMPT_FIELDS})
-        if failed(r, "save the prompt"):
+        try:
+            await store.save_prompt(name, {k: f[k] for k in SAVED_PROMPT_FIELDS})
+        except StoreError as exc:
+            toast(f"Could not save the prompt: {exc}", kind="error", timeout_ms=7000)
             return
         await self.load_saved(name)
 
@@ -205,7 +218,9 @@ class Sidebar:
                 f'Delete the saved prompt "{name}"? The current text stays as it is.',
                 title="Delete saved prompt", ok_text="Delete", danger=True):
             return
-        r = await Prompts().delete_async(name)
-        if failed(r, "delete the prompt"):
+        try:
+            await store.remove_prompt(name)
+        except StoreError as exc:
+            toast(f"Could not delete the prompt: {exc}", kind="error", timeout_ms=7000)
             return
         await self.load_saved("")

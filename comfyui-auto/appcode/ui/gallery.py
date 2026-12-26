@@ -1,10 +1,13 @@
-"""The gallery and the shared "⋯" item menu — ports of the classic page's gallery code.
+"""The gallery and the shared "⋯" item menu.
+
+What is in it comes from the store (ui/store.py): the browser's own storage or a folder on this
+computer. Nothing here asks the server.
 
 Gallery: collapsed it is a header strip; open, it takes over the workspace (the output area
 hides). It is VIRTUALISED: `items` is the whole list and only the rows in view (plus
-OVERSCAN) are built, so thousands of outputs cost what a few dozen do. Phase 0 measured
-this in Python at ~1 ms per render. Tile geometry comes from CSS custom properties
-(--gtile, --gitem-h, --ggap) so restyling keeps the row math right; tiles stay hard-sized.
+OVERSCAN) are built, so thousands of outputs cost what a few dozen do. Tile geometry comes from
+CSS custom properties (--gtile, --gitem-h, --ggap) so restyling keeps the row math right; tiles
+stay hard-sized. A tile's picture is an object URL, made when the tile comes into view (`Thumbs`).
 
 Viewer (ui/viewer.py): clicking a tile opens the full-screen viewer on that file, with
 previous / next, zoom and the same actions as the menu. Result cards open it too (`view`).
@@ -13,7 +16,8 @@ Item menu: ONE element on <body>, position: fixed — the gallery clips overflow
 virtualisation destroys tiles on scroll, so a menu anchored inside a tile would vanish.
 Right-aligned to its button, flipped above when there is no room below; closes on an
 outside click, Escape, scroll of either area, and resize. Actions: Download, Refine / Edit /
-Animate (images only), Reuse settings (outputs saved with their settings), Delete. Names travel as escaped data attributes, never as inline JS.
+Animate (images only), Reuse settings (outputs saved with their settings), Delete. Names travel
+as escaped data attributes, never as inline JS.
 """
 from __future__ import annotations
 
@@ -21,12 +25,15 @@ import js
 
 from wapyt import message
 
-from bff.gallery import Gallery as GalleryApi
-from ui.common import by_id, esc, failed, proxy, spawn, toast
+from ui.common import by_id, esc, proxy, spawn, toast
+from ui.store import StoreError, store
 from ui.viewer import Viewer
 
-VIDEO = (".mp4", ".gif", ".webm")
+VIDEO = (".mp4",)
+SOURCES = (".png", ".jpg", ".jpeg", ".webp")     # what Refine / Edit / Animate take
 OVERSCAN = 2
+KEPT_HERE = ("<p>Your images are kept in this browser only. Clearing its site data deletes them. "
+             "Export all makes a backup.</p>")
 
 
 def px(value) -> float:
@@ -46,8 +53,13 @@ def is_video(name: str) -> bool:
     return name.lower().endswith(VIDEO)
 
 
-def out_url(name: str) -> str:
-    return "/outputs/" + str(js.encodeURIComponent(name))
+def save_as(name: str, url: str) -> None:
+    """Hand a file to the browser's downloads."""
+    a = js.document.createElement("a")
+    a.href, a.download = url, name
+    js.document.body.appendChild(a)
+    a.click()
+    a.remove()
 
 
 def menu_button(name: str, meta: bool = False) -> str:
@@ -57,18 +69,87 @@ def menu_button(name: str, meta: bool = False) -> str:
             f'title="More actions" aria-label="More actions for {esc(name)}">⋯</button>')
 
 
-def gallery_html() -> str:
+def fmt_size(n: int) -> str:
+    for unit in ("KB", "MB"):
+        n /= 1024
+        if n < 1000:
+            return f"{n:.0f} {unit}"
+    return f"{n / 1024:.1f} GB"
+
+
+def gallery_html(extra: str = "") -> str:
+    """`extra`: more buttons for the header."""
     return ('<div class="gallery-section" id="gallery-section">'
             '<div class="gallery-header" id="gallery-header"><span class="gallery-title">Gallery</span>'
             '<span class="gallery-count" id="gallery-count">loading…</span>'
+            '<span class="gallery-place" id="gallery-place"></span>'
+            + extra +
+            '<button type="button" class="btn-notice" id="gallery-place-btn" hidden></button>'
             '<span class="gallery-toggle-icon" id="gallery-icon">▼</span></div>'
             '<div class="gallery-grid" id="gallery-grid"><div class="gallery-sizer" id="gallery-sizer">'
             '<div class="inner" id="gallery-inner"></div></div></div></div>')
 
 
+class Thumbs:
+    """Object URLs for the tiles in view. Each one holds memory until it is released, so only
+    the last KEEP are kept; the pictures themselves are cached by the store."""
+    KEEP, AT_ONCE = 400, 6
+
+    def __init__(self) -> None:
+        self.urls: dict[str, str] = {}           # key -> URL ("" = there is no picture), oldest first
+        self.wanted: list[tuple[str, str]] = []  # (key, name) in view, still to load
+        self.running = 0
+
+    @staticmethod
+    def key(item: dict) -> str:
+        return f"{item['name']}|{item.get('size')}"
+
+    def want(self, items: list[dict]) -> None:
+        """Only what is in view now: a fling through the gallery loads where it stops."""
+        self.wanted = [(self.key(it), it["name"]) for it in items if self.key(it) not in self.urls]
+        while self.running < min(self.AT_ONCE, len(self.wanted) + self.running) and self.wanted:
+            self.running += 1
+            spawn(self._work(), "thumbnails")
+
+    async def _work(self) -> None:
+        try:
+            while self.wanted:
+                key, name = self.wanted.pop(0)
+                if key in self.urls:
+                    continue
+                try:
+                    url = await (store.url(name) if is_video(name) else store.thumb_url(name)) or ""
+                except StoreError:
+                    url = ""                             # gone, or not readable: the tile stays plain
+                if key in self.urls:                     # another worker was asked for it as well
+                    store.release(url)
+                    continue
+                self.urls[key] = url
+                self._put(key, url)
+                while len(self.urls) > self.KEEP:
+                    store.release(self.urls.pop(next(iter(self.urls))))
+        finally:
+            self.running -= 1
+
+    def _put(self, key: str, url: str) -> None:
+        for el in js.document.querySelectorAll("#gallery-inner .gthumb"):
+            if url and str(el.getAttribute("data-key")) == key:
+                el.src = url
+
+    def drop(self, name: str) -> None:
+        for key in [k for k in self.urls if k.rsplit("|", 1)[0] == name]:
+            store.release(self.urls.pop(key))
+
+    def clear(self) -> None:
+        for url in self.urls.values():
+            store.release(url)
+        self.urls, self.wanted = {}, []
+
+
 class ItemMenu:
-    def __init__(self, on_send, on_delete, on_reuse) -> None:
+    def __init__(self, on_send, on_delete, on_reuse, on_download) -> None:
         self.on_send, self.on_delete, self.on_reuse = on_send, on_delete, on_reuse
+        self.on_download = on_download
         self.anchor = None
         self.name = ""
         menu = js.document.createElement("div")
@@ -104,9 +185,8 @@ class ItemMenu:
     def open(self, btn, name: str) -> None:
         self.close()
         self.name, self.anchor = name, btn
-        rows = [f'<a href="{esc(out_url(name))}" download="{esc(name)}" data-act="download">'
-                '<span class="mi-icon">↓</span>Download</a>']
-        if not is_video(name):
+        rows = ['<button type="button" data-act="download"><span class="mi-icon">↓</span>Download</button>']
+        if name.lower().endswith(SOURCES):
             rows += [f'<button type="button" data-act="{a}"><span class="mi-icon">{i}</span>{lab}</button>'
                      for a, i, lab in (("refine", "✎", "Refine"), ("edit", "✦", "Edit"),
                                        ("animate", "▷", "Animate"))]
@@ -148,6 +228,8 @@ class ItemMenu:
             self.on_send(act, name)
         elif act == "reuse":
             self.on_reuse(name)
+        elif act == "download":
+            self.on_download(name)
         elif act == "delete":
             self.on_delete(name)
 
@@ -160,6 +242,8 @@ class GalleryView:
         self.pending = False
         self.on_toggle = on_toggle or (lambda is_open: None)
         self.viewer: Viewer | None = None
+        self.thumbs = Thumbs()
+        self.place = ""
 
     def mount(self, menu: ItemMenu) -> None:
         by_id("gallery-header").addEventListener("click", proxy(lambda e: self.toggle()))
@@ -169,7 +253,8 @@ class GalleryView:
         js.window.addEventListener("resize", proxy(lambda e: self._on_resize()))
         menu.bind(grid)
         # The viewer walks this list and reuses the menu's actions (send / delete).
-        self.viewer = Viewer(lambda: self.items, menu.on_send, menu.on_delete, menu.on_reuse)
+        self.viewer = Viewer(lambda: self.items, menu.on_send, menu.on_delete, menu.on_reuse,
+                             menu.on_download)
 
     def _on_resize(self) -> None:
         self.key = ""
@@ -211,22 +296,36 @@ class GalleryView:
 
     # --- data -------------------------------------------------------------------------
     async def load(self) -> None:
-        r = await GalleryApi().items_async()
-        self.items = list((r or {}).get("items") or [])
+        place = await store.state()
+        if place != self.place:                              # other files, perhaps with the same names
+            self.place = place
+            self.thumbs.clear()
+        try:
+            self.items = list(await store.items() or [])
+        except StoreError:                                   # the notice (ui/place.py) says why
+            self.items = []
         self._count()
         self.key = ""
         self.render(True)
+        if self.viewer is not None:
+            self.viewer.sync()
 
     async def meta(self, name: str):
         """An output's saved settings, or None (with a toast saying why)."""
-        r = await GalleryApi().meta_async(name)
-        if failed(r, f"read the settings of {name}"):
+        try:
+            rec = await store.meta(name)
+        except StoreError as exc:
+            toast(f"Could not read the settings of {name}: {exc}", kind="error")
             return None
-        return r.get("meta")
+        if not rec:
+            toast(f"No settings were saved with {name}.", kind="error")
+        return rec or None
 
     def _count(self) -> None:
         n = len(self.items)
-        by_id("gallery-count").textContent = f"{n} image{'' if n == 1 else 's'}"
+        size = sum(int(it.get("size") or 0) for it in self.items)
+        by_id("gallery-count").textContent = (f"{n} item{'' if n == 1 else 's'}"
+                                              + (f" · {fmt_size(size)}" if n else ""))
 
     def forget(self, name: str) -> None:
         """Drop a deleted file from the list (the DOM holds only visible rows)."""
@@ -236,19 +335,26 @@ class GalleryView:
         if self.viewer is not None:
             self.viewer.removed(name)
 
-    async def delete(self, name: str, on_removed) -> None:
+    async def delete(self, name: str, unsaved, on_removed) -> None:
+        """`unsaved(name)` deals with a result that never reached the gallery, and says if it did."""
+        where = ("the file from your folder" if self.place == "folder" else "it from this browser")
         if not await message.confirm(
-                f"Delete {name}?\n\nThis removes the file from your gallery folder for good — there is no undo.",
+                f"Delete {name}?\n\nThis removes {where} for good — there is no undo.",
                 title="Delete output", ok_text="Delete", danger=True):
             return
-        r = await GalleryApi().delete_async(name)
-        if failed(r, f"delete {name}"):
-            return
+        if not await unsaved(name):
+            try:
+                await store.remove(name)
+            except StoreError as exc:
+                toast(f"Could not delete {name}: {exc}", kind="error", timeout_ms=7000)
+                return
         # One file can be on screen twice (result card + tile): drop every match. Compared
         # in Python, not via an attribute selector, so no quoting to get wrong.
         for el in list(js.document.querySelectorAll("[data-file]")):
             if str(el.getAttribute("data-file")) == name:
+                store.release(str(el.getAttribute("data-url") or ""))      # a result card's own
                 el.remove()
+        self.thumbs.drop(name)
         self.forget(name)
         on_removed()
 
@@ -271,7 +377,8 @@ class GalleryView:
         n = len(self.items)
         if not n:
             sizer.style.height = ""
-            inner.innerHTML = '<div class="gallery-empty">No outputs yet.</div>'
+            inner.innerHTML = ('<div class="gallery-empty">No outputs yet.' + (KEPT_HERE if self.place == "browser" else "")
+                               + '</div>')
             self.key = "empty"
             return
         root = js.getComputedStyle(js.document.documentElement)
@@ -294,15 +401,15 @@ class GalleryView:
         inner.style.gridTemplateColumns = f"repeat({cols}, {tile}px)"
         inner.style.transform = f"translateY({first * row_h}px)"
         inner.innerHTML = "".join(self._tile(it) for it in self.items[start:end])
+        self.thumbs.want(self.items[start:end])
 
     def _tile(self, item: dict) -> str:
-        name = item["name"]
-        url = esc(out_url(name))
-        # Images load a small cached WebP (server.get_thumb); ?v=mtime makes it cacheable for
-        # good and changes when the file does. Clicking opens the full image in the viewer.
-        thumb = esc(f"/thumbs/{js.encodeURIComponent(name)}?v={int(item.get('mtime') or 0)}")
-        media = (f'<video class="gthumb" src="{url}" data-url="{url}" muted preload="metadata" title="{esc(name)}"></video>'
-                 if is_video(name) else
-                 f'<img class="gthumb" src="{thumb}" data-url="{url}" alt="{esc(name)}" title="{esc(name)}" loading="lazy" decoding="async">')
-        return (f'<div class="gallery-item" data-file="{esc(name)}">{media}'
-                f'<span class="gname">{esc(name)}</span>{menu_button(name, bool(item.get("meta")))}</div>')
+        name = esc(item["name"])
+        key = self.thumbs.key(item)
+        url = self.thumbs.urls.get(key)                      # else Thumbs fills it in
+        src = f'src="{esc(url)}" ' if url else ""
+        media = (f'<video class="gthumb" {src}data-key="{esc(key)}" muted preload="metadata" title="{name}"></video>'
+                 if is_video(item["name"]) else
+                 f'<img class="gthumb" {src}data-key="{esc(key)}" alt="" title="{name}" decoding="async">')
+        return (f'<div class="gallery-item" data-file="{name}">{media}'
+                f'<span class="gname">{name}</span>{menu_button(item["name"], bool(item.get("meta")))}</div>')

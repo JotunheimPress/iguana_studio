@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Optional
 
 import client
-import userdata
-from workflows import text2img, img2img, video, pulid, kontext
+from services import held, leftovers
+from workflows import text2img, img2img, video, pulid, kontext, scratch
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -48,7 +48,7 @@ PHASES = {
     "Wan22ImageToVideoLatent": "preparing frames",
     "KSampler": "sampling", "SamplerCustom": "sampling",
     "VAEDecode": "decoding", "CreateVideo": "encoding video",
-    "SaveVideo": "saving", "SaveImage": "saving",
+    "SaveVideo": "saving", "SaveImage": "saving", "PreviewImage": "saving",
 }
 
 # ── background job runner ────────────────────────────────────────────────────
@@ -80,6 +80,7 @@ def _run(
             workflow = kontext.build(image_path=image_path, **params)
         else:
             raise ValueError(f"Unknown task: {task}")
+        workflow = scratch.apply(workflow, job_id)
 
         def on_queued(prompt_id):
             # Under the lock cancel() uses, so a cancel that arrived before ComfyUI had
@@ -111,17 +112,16 @@ def _run(
             job["progress"] = {"value": int(value), "max": int(maximum)}
 
         timeout = VIDEO_TIMEOUT if task in VIDEO_TASKS else 600
-        paths = client.run_workflow(workflow, save_dir=userdata.ensure_gallery(), timeout=timeout,
+        paths = client.run_workflow(workflow, save_dir=held.open_folder(job_id), timeout=timeout,
                                     on_progress=on_progress, on_queued=on_queued,
-                                    should_stop=lambda: bool(job.get("cancel")))
-        names = [p.name for p in paths]
-        if record:
-            _save_settings(names, record)
-        job.update(status="done", files=names, meta=record)
-        # The gallery's tiles for these, made now rather than on first view (server.warm_thumbs).
-        import server
-        server.warm_thumbs([p.name for p in paths])
+                                    should_stop=lambda: bool(job.get("cancel")),
+                                    rename=held.namer(task),
+                                    discard=lambda item: leftovers.discard(item, job_id))
+        # Held for the page that asked, until it has saved them (services/held.py).
+        job.update(files=held.finish(job_id, paths, record), meta=record)
+        job["status"] = "done"                          # last: a reader sees it with its files
     except Exception as e:
+        held.drop(job_id)
         # A cancelled job ends as cancelled whatever ComfyUI said about it: an interrupted
         # run can also surface as a failed workflow.
         if job.get("cancel") or isinstance(e, client.Cancelled):
@@ -152,21 +152,9 @@ def new_id() -> str:
 
 def start(job_id: str, task: str, params: dict, image_path: Optional[Path] = None,
           image_paths: Optional[list[Path]] = None, record: Optional[dict] = None) -> None:
-    """`record` (services.meta) is saved beside each output when the job finishes."""
+    """`record` (services.meta) is held with the outputs when the job finishes."""
     threading.Thread(target=_run, args=(job_id, task, params, image_path, image_paths, record),
                      daemon=True).start()
-
-
-def _save_settings(names: list[str], record: dict) -> None:
-    """Each output's settings file. Never raises: the render is the point, and an output
-    without its settings only loses "Reuse settings"."""
-    from services import meta
-
-    for name in names:
-        try:
-            meta.write(name, record)
-        except Exception as e:                          # noqa: BLE001
-            print(f"  (could not save the settings of {name}: {e})")
 
 
 def settle_seed(f: dict) -> None:
@@ -206,6 +194,22 @@ def cancel(job_id: str) -> dict:
         return {"ok": False, "error": f"ComfyUI did not take the cancel: {e}"}
     job["cancel"] = True
     return {"ok": True}
+
+
+def collected(job_id: str) -> dict:
+    """The browser has saved a job's outputs: let go of them. Fine if they are already gone."""
+    job = JOBS.get(job_id)
+    if job is not None and job["status"] not in FINISHED:
+        return {"ok": False, "error": "That job is still running."}
+    held.drop(job_id)
+    JOBS.pop(job_id, None)
+    return {"ok": True}
+
+
+def forget(job_ids: list[str]) -> None:
+    """Drop the entries of jobs whose held outputs have expired."""
+    for job_id in job_ids:
+        JOBS.pop(job_id, None)
 
 
 def params_for(task: str, f: dict) -> dict:
@@ -273,7 +277,12 @@ def view(job_id: str) -> dict:
     """
     job = JOBS.get(job_id)
     if job is None:
-        return {"status": "not_found"}
+        rec = held.read(job_id)                         # finished before a restart
+        if rec is None:
+            return {"status": "not_found"}
+        return {"status": "done", "files": rec["files"], "meta": rec.get("meta"), "message": "",
+                "phase": "done", "progress": None, "cancelling": False,
+                "created": rec.get("finished")}
     out = {k: v for k, v in job.items() if k not in ("step_t0", "prompt_id", "cancel")}
     out["cancelling"] = bool(job.get("cancel")) and job["status"] not in FINISHED
     p, anchor = job.get("progress"), job.get("step_t0")

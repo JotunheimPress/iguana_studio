@@ -66,8 +66,8 @@ The row under the Prompt heading saves and reloads prompts:
 
 A saved prompt is the prompt box, the nine dropdowns and the negative prompt. It deliberately
 doesn't include the model, LoRAs or numbers, so loading a prompt never swaps your model. Saved
-prompts live on the server (`data/saved-prompts.json`), so they are the same in every browser and
-survive a rebuild. A saved dropdown value that no longer exists comes back as `—`.
+prompts are kept with your gallery, in your folder or in the browser (see
+[Where your images are](gallery.md#where-your-images-are)), so another browser has its own. A saved dropdown value that no longer exists comes back as `—`.
 
 To get back everything an image was made with, model and numbers included, use **Reuse
 settings** on that image instead (see [Results and the gallery](gallery.md#reuse-settings)).

@@ -124,15 +124,6 @@ class Studio:
                    record=meta.record(task, f, ui))
         return {"ok": True, "job_id": job_id}
 
-    def from_output(self, name: str) -> dict:
-        """An upload id for an image already in the gallery (gallery → Refine/Edit/Animate)."""
-        import service
-
-        upload_id = service.upload_from_output(str(name or ""))
-        if upload_id is None:
-            return {"ok": False, "error": f"{name}: not an image in the gallery (deleted?)"}
-        return {"ok": True, "id": upload_id}
-
     def job(self, job_id: str) -> dict:
         from services import jobs
 
@@ -143,6 +134,12 @@ class Studio:
         from services import jobs
 
         return jobs.cancel(str(job_id or ""))
+
+    def collected(self, job_id: str) -> dict:
+        """The page has saved this job's outputs; the server deletes its copies."""
+        from services import jobs
+
+        return jobs.collected(str(job_id or ""))
 
     @bff_stream()
     async def follow(self, job_id: str):

@@ -30,15 +30,13 @@ class FakeComfy:
         monkeypatch.setattr(client, "run_workflow", self.run_workflow)
         monkeypatch.setattr(client, "cancel", self.cancel)
         monkeypatch.setattr(jobs.text2img, "build", lambda **kw: {"1": {"class_type": "KSampler"}})
-        import server
-        monkeypatch.setattr(server, "warm_thumbs", lambda names=None: 0)
 
     def cancel(self, prompt_id):
         if self.cancel_error:
             raise self.cancel_error
         self.cancelled.append(prompt_id)
 
-    def run_workflow(self, workflow, save_dir, timeout, on_progress, on_queued, should_stop):
+    def run_workflow(self, workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None, discard=None):
         assert self.queue.wait(5)
         if should_stop():
             raise client.Cancelled("not queued")
@@ -103,7 +101,7 @@ def test_cancel_lands_as_the_job_is_queued(comfy, monkeypatch):
     must cancel the job that got through."""
     real, ids = comfy.run_workflow, []
 
-    def run(workflow, save_dir, timeout, on_progress, on_queued, should_stop):
+    def run(workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None, discard=None):
         def queued(pid):
             jobs.JOBS[ids[0]]["cancel"] = True
             on_queued(pid)
@@ -125,7 +123,7 @@ def test_a_finished_job_is_not_cancelled(comfy):
     wait_for(lambda: status(job_id) == "done", "done")
     r = jobs.cancel(job_id)
     assert r["ok"] is False and "finished" in r["error"]
-    assert status(job_id) == "done" and jobs.view(job_id)["files"] == ["out.png"]
+    assert status(job_id) == "done" and [f["name"] for f in jobs.view(job_id)["files"]] == ["out.png"]
 
 
 def test_a_job_that_finished_during_the_cancel_keeps_nothing(comfy):
@@ -156,7 +154,7 @@ def test_unknown_job():
 
 def test_an_error_after_a_cancel_is_a_cancel(comfy, monkeypatch):
     """An interrupted run can come back from ComfyUI as a failed workflow."""
-    def run(workflow, save_dir, timeout, on_progress, on_queued, should_stop):
+    def run(workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None, discard=None):
         on_queued("p-1")
         while not should_stop():
             time.sleep(0.01)

@@ -1,0 +1,122 @@
+<!doctype html>
+<!-- BROWSER_GALLERY_PLAN.md S-0: can this browser keep a gallery in Pictures/Iguana Studio?
+     One self-contained page. It writes one small test image and deletes only that. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Iguana Studio folder check</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; background: #17171d; color: #e8e8ee; }
+  button { font: inherit; padding: .5rem 1rem; margin: 0 .5rem .5rem 0; cursor: pointer; }
+  li { margin: .3rem 0; }
+  .ok::marker { content: "✓  "; color: #5fd08a; }
+  .bad::marker { content: "✗  "; color: #ff7b7b; }
+  .bad { color: #ff9c9c; }
+  #end { font-weight: 600; }
+</style>
+<h1>Iguana Studio folder check</h1>
+<ol>
+  <li>Press <b>Choose folder</b>, select your <b>Pictures</b> folder and allow access.</li>
+  <li>When every line has a ✓, close this tab, open the page again and press <b>Check again</b>.
+    If the browser asks, choose <b>Allow on every visit</b>.</li>
+  <li>Close and open it once more, and press <b>Check again</b>. It should not ask this time.</li>
+</ol>
+<p><button id="choose">Choose folder</button><button id="again" hidden>Check again</button></p>
+<p id="where"></p>
+<ul id="log"></ul>
+<p id="end" role="status"></p>
+<script>
+const NAME = "Iguana Studio", $ = id => document.getElementById(id);
+const say = (cls, text) => { const li = document.createElement("li"); li.className = cls; li.textContent = text; $("log").append(li); };
+
+// The folder's handle is kept in IndexedDB, as the real page will.
+const db = () => new Promise((ok, no) => {
+  const r = indexedDB.open("iguana_folder_check", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("config");
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+async function config(mode, value) {
+  const d = await db();
+  try {
+    return await new Promise((ok, no) => {
+      const t = d.transaction("config", mode), s = t.objectStore("config");
+      const r = mode === "readwrite" ? s.put(value, "folder") : s.get("folder");
+      t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error);
+    });
+  } finally { d.close(); }
+}
+
+const testImage = () => new Promise((ok, no) => {
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const g = c.getContext("2d"); g.fillStyle = "#5fd08a"; g.fillRect(0, 0, 64, 64);
+  c.toBlob(b => b ? ok(b) : no(new Error("no test image")), "image/png");
+});
+
+async function tryFolder(dir) {
+  const image = await testImage();
+  const name = `folder-check-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.png`;
+  let made = false;
+  try {
+    const file = await dir.getFileHandle(name, { create: true }); made = true;
+    const w = await file.createWritable(); await w.write(image); await w.close();
+    say("ok", `Wrote a test image, ${name}`);
+    let listed = false, count = 0;
+    for await (const key of dir.keys()) { count++; if (key === name) listed = true; }
+    say(listed ? "ok" : "bad", `Listed the folder: ${count} item(s), the test image ${listed ? "is" : "is NOT"} there`);
+    const back = new Uint8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer());
+    const sent = new Uint8Array(await image.arrayBuffer());
+    const same = back.length === sent.length && back.every((b, i) => b === sent[i]);
+    say(same ? "ok" : "bad", same ? "Read it back, byte for byte the same" : "What was read back is different");
+    return listed && same;
+  } finally {
+    if (made) { await dir.removeEntry(name); say("ok", "Deleted the test image"); }
+  }
+}
+
+async function run(getFolder, done) {
+  $("log").textContent = $("end").textContent = "";
+  $("choose").disabled = $("again").disabled = true;
+  try {
+    const good = await tryFolder(await getFolder());
+    $("end").textContent = good ? done : "Something failed: see the ✗ lines.";
+  } catch (e) {
+    say("bad", `${e.name}: ${e.message}`);
+    $("end").textContent = e.name === "AbortError"
+      ? "No folder was chosen, or the browser refused that folder. Which one was it?" : "It failed: see the ✗ line.";
+  } finally { $("choose").disabled = $("again").disabled = false; }
+}
+
+$("choose").onclick = () => run(async () => {
+  const picked = await showDirectoryPicker({ id: "iguana-studio", mode: "readwrite", startIn: "pictures" });
+  say("ok", `The browser allowed the folder "${picked.name}"`);
+  const dir = picked.name === NAME ? picked : await picked.getDirectoryHandle(NAME, { create: true });
+  say("ok", `The folder "${NAME}" is there`);
+  await config("readwrite", dir); say("ok", "Remembered the folder for the next visit"); $("again").hidden = false;
+  return dir;
+}, "Good. Now close this tab, open the page again and press Check again.");
+
+$("again").onclick = () => run(async () => {
+  const dir = await config("readonly");
+  const before = await dir.queryPermission({ mode: "readwrite" });
+  if (before === "granted") say("ok", "The browser did not need to ask again");
+  else {
+    const now = await dir.requestPermission({ mode: "readwrite" });
+    say(now === "granted" ? "ok" : "bad", `The browser asked again; the answer was "${now}"`);
+    if (now !== "granted") throw new DOMException("access was not allowed", "NotAllowedError");
+  }
+  return dir;
+}, "Good: the folder was remembered.");
+
+(async () => {
+  const brands = (navigator.userAgentData?.brands || []).filter(b => !/not.*brand/i.test(b.brand)).map(b => `${b.brand} ${b.version}`).join(", ");
+  $("where").textContent = `${brands || navigator.userAgent} · ${navigator.userAgentData?.platform || navigator.platform} · ${location.origin}`;
+  if (!isSecureContext) say("bad", "This address is not secure, so the browser does not allow folders. Use https:// or localhost.");
+  else if (!window.showDirectoryPicker) say("bad", "This browser cannot save to a folder. Use Chrome or Edge on a computer.");
+  else {
+    try { $("again").hidden = !(await config("readonly")); } catch (e) { say("bad", `Storage: ${e.message}`); }
+    return;
+  }
+  $("choose").disabled = true;
+})();
+</script>
+</html>

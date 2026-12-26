@@ -71,6 +71,17 @@ if [[ -d "$OLD" ]]; then
   rmdir "$OLD" 2>/dev/null || true
 fi
 
+# ComfyUI keeps a copy of every video it makes; Iguana deletes each one once it is downloaded.
+# Only ComfyUI's output/iguana is mounted for that, nothing else of its output. COMFYUI_STATE as in
+# ai-stack/comfyui/start.sh. No such folder (ComfyUI is elsewhere): no mount, and the copies stay.
+VIDEO_ARGS=()
+COMFY_OUTPUT="${COMFYUI_STATE:-$SCRIPT_DIR/../../ComfyUI}/output"
+if [[ -d "$COMFY_OUTPUT" ]] && mkdir -p "$COMFY_OUTPUT/iguana" 2>/dev/null; then
+  VIDEO_ARGS=(-v "$(realpath "$COMFY_OUTPUT")/iguana:/comfy-videos:z" -e IGUANA_COMFY_VIDEOS=/comfy-videos)
+else
+  echo "==> ComfyUI's output folder is not here: its copies of videos will stay in its output/iguana"
+fi
+
 # Join ai-net: ComfyUI is a container on it now, reached by name at comfyui:8188.
 # Required now, not optional: comfyui:8188 only resolves on this network.
 podman network exists "$NETWORK" || podman network create "$NETWORK" >/dev/null
@@ -101,6 +112,7 @@ podman run -d \
   -v "$USER_ROOT:/root/jotunheimPress:z" \
   -e JOTUNHEIM_USER_ROOT=/root/jotunheimPress \
   -v "$SCRIPT_DIR/data:/app/data:z" \
+  ${VIDEO_ARGS[@]+"${VIDEO_ARGS[@]}"} \
   "$IMAGE"
 
 echo ""

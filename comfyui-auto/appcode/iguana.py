@@ -1,9 +1,9 @@
 """Iguana Studio — the pytincture page (served at /iguana/; `/` redirects here).
 
-Phases 1–3 (PYTINCTURE_PLAN.md): the shell — top bar with the ComfyUI status, the prompt
-rail (ui/sidebar.py, LoRAs in ui/loras.py), the mode tabs — and all five modes end to end:
-their control bars (ui/panels.py), the job card with streamed progress, and results
-(ui/jobs.py). The gallery arrives in Phase 4.
+The shell — top bar with the ComfyUI status, the prompt rail (ui/sidebar.py, LoRAs in
+ui/loras.py), the mode tabs — and the wiring between the modes' control bars (ui/panels.py), the
+job card and results (ui/jobs.py) and the gallery (ui/gallery.py). What the user makes is kept on
+their own computer (ui/store.py, ui/place.py), never on the server.
 """
 from __future__ import annotations
 
@@ -13,13 +13,16 @@ from pyodide.ffi import to_js
 from wapyt import CellConfig, LayoutConfig, MainWindow, message
 
 from bff.studio import Studio
-from ui.common import by_id, failed, fmt_gb, load_state, proxy, save_state, spawn, toast
-from ui.gallery import GalleryView, ItemMenu, gallery_html
+from ui.common import by_id, failed, fmt_gb, load_script, load_state, proxy, save_state, spawn, toast
+from ui.gallery import GalleryView, ItemMenu, gallery_html, save_as
 from ui.jobs import JobView, output_html
 from ui.loras import LORA_MODES, LoraStack
 from ui.panels import Panels, panels_html
+from ui.place import Place, notice_html
 from ui.prompt import SIDEBAR_UNUSED, active_prompt
 from ui.sidebar import Sidebar, sidebar_html
+from ui.store import StoreError, store
+from ui.transfer import Transfer, buttons_html
 
 APP_ENTRYPOINT = "Iguana"
 
@@ -78,9 +81,10 @@ class Iguana(MainWindow):
             '<div class="layout">' + sidebar_html()
             + '<div class="workspace" id="workspace">'
             f'<div class="mode-tabs" id="mode-tabs">{tabs}</div>'
-            + panels_html() + output_html() + gallery_html()
+            + panels_html() + output_html() + notice_html() + gallery_html(buttons_html())
             + '</div></div>')
 
+        self.ready = False                       # the store is there and the lists are loaded
         self.comfy_up = False
         self.busy = False
         self.vram = None                         # services.vram.read()'s figures, when known
@@ -90,30 +94,68 @@ class Iguana(MainWindow):
         self.loras.mount()
         self.panels = Panels(on_prompt_change=lambda: self.sidebar.update(save=False))
         self.panels.mount()
-        self.jobs = JobView(self._job_finished)
+        self.jobs = JobView(lambda: self._set_busy(True), self._job_finished)
         self.menu = ItemMenu(on_send=self.send_to, on_delete=self._delete,
-                             on_reuse=lambda name: spawn(self.reuse(name), "reuse settings"))
+                             on_reuse=lambda name: spawn(self.reuse(name), "reuse settings"),
+                             on_download=lambda name: spawn(self.download(name), "download"))
         self.menu.bind(by_id("output-area"))
         self.gallery = GalleryView()
         self.gallery.mount(self.menu)
+        self.place = Place()
+        self.place.mount()
+        self.transfer = Transfer(self.place)
+        self.transfer.mount()
+        self.place.offer, self.place.changed = self.transfer.offer, self._show_store
+        self.refreshing = self.changed = False
         by_id("output-area").addEventListener("click", proxy(self._on_result_click))
         by_id("mode-tabs").addEventListener("click", proxy(self._on_tab))
         by_id("top-gen-btn").addEventListener("click", proxy(lambda e: spawn(self.generate(), "generate")))
         by_id("free-btn").addEventListener("click", proxy(lambda e: spawn(self.free_memory(), "free memory")))
         self._show_mode()
         self.check_comfy()
-        js.setInterval(proxy(lambda: self.check_comfy()), COMFY_POLL_MS)
+        js.setInterval(proxy(lambda: self._tick()), COMFY_POLL_MS)
         spawn(self._boot(), "boot")
 
     async def _boot(self):
+        await load_script("/istatic/store-folder.js")
+        await load_script("/istatic/store.js")
+        await load_script("/istatic/zip.js")
+        store.on_change(lambda: self._store_changed())
+        await self.transfer.load()
+        await self._show_store()
         await self.panels.load_checkpoints()
         await self.loras.load()
-        await self.gallery.load()                # the header's count
-        job = self.jobs.running_job()
-        if job:                                  # a reload mid-job: pick it back up
-            self._set_busy(True)
-            self.jobs.status("Reconnecting…")
-            await self.jobs.follow(job)
+        spawn(self.place.move(), "move to folder")
+        self.ready = True
+        await self.jobs.tend(lambda: self.busy)  # what finished, or still runs, since last time
+
+    async def _show_store(self):
+        await self.gallery.load()                # and the header's count
+        await self.sidebar.load_saved()
+        await self.place.refresh()
+        self.transfer.update(len(self.gallery.items), len(self.sidebar.saved))
+
+    def _tick(self):
+        self.check_comfy()
+        if self.ready:
+            spawn(self.jobs.tend(lambda: self.busy), "finished jobs")
+
+    def _store_changed(self):
+        """Something was saved, deleted or moved, here or in another tab. Many at once (an
+        import, a move) become one refresh, and one more if anything came in during it."""
+        self.changed = True
+        if not self.refreshing:
+            self.refreshing = True
+            spawn(self._refresh(), "gallery refresh")
+
+    async def _refresh(self):
+        try:
+            while self.changed:
+                self.changed = False
+                await self._show_store()
+                await self.jobs.retry()
+        finally:
+            self.refreshing = False
 
     # --- modes --------------------------------------------------------------------
     def _on_tab(self, ev):
@@ -130,16 +172,42 @@ class Iguana(MainWindow):
     # --- gallery actions -----------------------------------------------------------------
     def send_to(self, mode: str, name: str):
         """Gallery/result "⋯" → Refine/Edit/Animate with that image as the source."""
+        spawn(self._send_to(mode, name), "send to " + mode)
+
+    async def _blob(self, name: str):
+        """An output's file: from the store, or from a result that could not be saved. None,
+        with a toast, when it is gone."""
+        held = self.jobs.held.get(name)
+        if held:
+            return held["blob"]
+        try:
+            return await store.blob(name)
+        except StoreError as exc:
+            toast(f"Could not open {name}: {exc}", kind="error")
+            return None
+
+    async def _send_to(self, mode: str, name: str):
+        blob = await self._blob(name)
+        if blob is None:
+            return
         self.gallery.close()
-        self.panels.set_from_output(mode, name)
+        self.panels.set_source(mode, name, blob)
         self.switch_mode(mode)
         by_id("ctrl-" + mode).scrollIntoView()
+
+    async def download(self, name: str):
+        blob = await self._blob(name)
+        if blob is not None:
+            url = str(js.URL.createObjectURL(blob))
+            save_as(name, url)
+            js.setTimeout(proxy(lambda: store.release(url)), 60_000)
 
     async def reuse(self, name: str):
         """Gallery/result "⋯" or the viewer → put that output's prompt and settings back:
         its mode, the prompt rail, the mode's controls (with the seed it actually used)
         and the LoRA stack. Asks first if that would replace a different prompt."""
-        meta = await self.gallery.meta(name)
+        held = self.jobs.held.get(name)
+        meta = held["meta"] if held else await self.gallery.meta(name)
         if meta is None:
             return
         ui = meta.get("ui") or {}
@@ -174,10 +242,12 @@ class Iguana(MainWindow):
         img = ev.target.closest(".output-img")
         card = img.closest(".output-card") if img else None
         if card and not ev.target.closest(".item-menu-btn"):
-            spawn(self.gallery.view(str(card.getAttribute("data-file"))), "view result")
+            name = str(card.getAttribute("data-file"))
+            if name not in self.jobs.held:       # one that isn't saved is not in the gallery
+                spawn(self.gallery.view(name), "view result")
 
     def _delete(self, name: str):
-        spawn(self.gallery.delete(name, self._after_delete), "delete output")
+        spawn(self.gallery.delete(name, self.jobs.discard, self._after_delete), "delete output")
 
     def _after_delete(self):
         # Nothing left in the results column — bring the placeholder back.
@@ -204,8 +274,6 @@ class Iguana(MainWindow):
     def _job_finished(self, ok: bool):
         self._set_busy(False)
         self.check_comfy()                       # the job changed what is loaded
-        if ok:
-            spawn(self.gallery.load(), "gallery refresh")
 
     # --- generate ---------------------------------------------------------------------
     async def generate(self):
@@ -254,11 +322,6 @@ class Iguana(MainWindow):
         await self.jobs.follow(r["job_id"])
 
     async def _upload(self, file) -> str:
-        if isinstance(file, dict) and file.get("output"):        # picked from the gallery
-            r = await Studio().from_output_async(file["output"])
-            if not r.get("ok"):
-                raise RuntimeError(r.get("error") or "that gallery image is gone")
-            return r["id"]
         fd = js.FormData.new()
         fd.append("files", file)
         resp = await js.fetch("/upload", to_js({"method": "POST", "body": fd},

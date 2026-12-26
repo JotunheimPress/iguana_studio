@@ -3,8 +3,8 @@
     IGUANA_URL=http://127.0.0.1:7862 CHROME=…/chrome uv run --with playwright python tests/smoke.py
     SMOKE_GENERATE=1 …   # also run one real FLUX generation (needs ComfyUI + the GGUF)
 
-Screenshots land in tests/shots/ (git-ignored). Read-only unless SMOKE_GENERATE is set,
-and then it deletes the image it made.
+Screenshots land in tests/shots/ (git-ignored). The gallery is the test browser's own,
+so it starts empty; with SMOKE_GENERATE it makes an image, checks the viewer on it and deletes it.
 """
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ async def cancel_checks(pg, problems: list[str]) -> None:
         problems.append("cancel: a cancelled job left an output")
     if await pg.is_disabled("#top-gen-btn"):
         problems.append("cancel: Generate still disabled after a cancel")
-    if await pg.evaluate("sessionStorage.getItem('iguana.job')"):
+    if await pg.evaluate("(localStorage.getItem('iguana.jobs') || '[]') !== '[]'"):
         problems.append("cancel: the job id is still stored")
 
 
@@ -128,6 +128,25 @@ async def reuse_checks(pg, problems: list[str]) -> None:
     if await pg.is_visible("#iv"):
         problems.append("reuse: the viewer stayed open after Reuse settings")
     await pg.fill("#g-seed", "-1")
+
+
+async def gallery_checks(pg, problems: list[str]) -> None:
+    """The new output is in this browser's gallery: its menu and the viewer work there."""
+    await pg.click(".gallery-title")
+    try:
+        await pg.wait_for_function("document.querySelector('.gthumb')?.naturalWidth > 0", timeout=20_000)
+    except Exception:  # noqa: BLE001
+        problems.append("gallery: the new output has no tile")
+        return
+    await pg.hover(".gallery-item >> nth=0")
+    await pg.click(".gallery-item >> nth=0 >> .item-menu-btn")
+    if not await pg.is_visible("#item-menu"):
+        problems.append("item menu did not open")
+    await pg.keyboard.press("Escape")
+    if await pg.is_visible("#item-menu"):
+        problems.append("item menu did not close on Escape")
+    await viewer_checks(pg, problems)
+    await pg.click(".gallery-title")
 
 
 async def vram_checks(pg, problems: list[str]) -> None:
@@ -180,20 +199,13 @@ async def main() -> int:
             await pg.screenshot(path=str(SHOTS / f"mode-{mode}.png"))
         await pg.click('.mode-tab[data-mode="generate"]')
 
-        await pg.click("#gallery-header")
+        await pg.click(".gallery-title")
         await pg.wait_for_function("document.getElementById('gallery-inner').children.length > 0",
                                    timeout=20_000)
         await pg.screenshot(path=str(SHOTS / "gallery.png"))
         if await pg.locator(".gallery-item").count():
-            await pg.hover(".gallery-item >> nth=0")
-            await pg.click(".gallery-item >> nth=0 >> .item-menu-btn")
-            if not await pg.is_visible("#item-menu"):
-                problems.append("item menu did not open")
-            await pg.keyboard.press("Escape")
-            if await pg.is_visible("#item-menu"):
-                problems.append("item menu did not close on Escape")
-            await viewer_checks(pg, problems)
-        await pg.click("#gallery-header")
+            problems.append("a new browser's gallery is not empty")
+        await pg.click(".gallery-title")
 
         await vram_checks(pg, problems)
 
@@ -219,6 +231,7 @@ async def main() -> int:
                 print(f"generated {name} in {time.time() - t0:.1f}s")
                 await pg.screenshot(path=str(SHOTS / "generated.png"))
                 await reuse_checks(pg, problems)
+                await gallery_checks(pg, problems)
                 await pg.hover(".output-card >> nth=0")
                 await pg.click(".output-card >> nth=0 >> .item-menu-btn")
                 await pg.click("#item-menu [data-act=delete]")

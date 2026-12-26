@@ -22,8 +22,10 @@ reality disagree, that's called out explicitly under [Known broken / stale](#kno
 | **iguana GUI** | Podman container `iguana` on network `ai-net` | host `http://localhost:7862` |
 | **ComfyUI** | Podman container `comfyui` on network `ai-net` | `comfyui:8188` (from inside `ai-net`) |
 | ComfyUI data | bind mounts from `<ecosystem>/ComfyUI/` (AI Ecosystem's ComfyUI state) | `/data/{models,custom_nodes,input,output,user}` |
-| the gallery | the user data root `~/jotunheimPress` (`JOTUNHEIM_USER_ROOT`), bind-mounted | `/root/jotunheimPress`; files in `iguana_studio/gallery/` (`userdata.py`) |
-| `data/` | bind mount from the repo dir (gitignored) | `/app/data` — `saved-prompts.json`, `thumbs/` |
+| the gallery | **the user's computer**: `Pictures/Iguana Studio` or IndexedDB | `static/store.js`; see [Storage](#storage-the-browser-keeps-everything) |
+| the old gallery | the user data root `~/jotunheimPress` (`JOTUNHEIM_USER_ROOT`), bind-mounted | `/root/jotunheimPress`; read only for the page, `run.py` still saves there |
+| ComfyUI's `output/iguana/` | bind mount, when ComfyUI's folder is found (`COMFYUI_STATE`) | `/comfy-videos`, `IGUANA_COMFY_VIDEOS` |
+| `data/` | bind mount from the repo dir (gitignored) | `/app/data` — `held/` (finished outputs, ≤ 24 h), the old `saved-prompts.json` |
 
 ComfyUI is a **container on `ai-net`**, not host networking — `comfyui:8188` only resolves on
 that network, so joining `ai-net` is required, not optional. (`host.containers.internal` was the
@@ -61,7 +63,7 @@ The old `venv/` (Python 3.12) only ran the classic page and can be deleted.
 | `PORT` | `7862` | Port the GUI binds |
 | `IGUANA_HOST` | `0.0.0.0` in the container, `127.0.0.1` on the host | Bind address. The container is published on **all interfaces** with no login: Iguana is a local tool for whoever installs it, so any device on the LAN opens `http://<host>.local:7862`. |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Host names the GUI answers to besides loopback; anything else gets 400. This blocks DNS rebinding (a web page pointing its own name at this machine to drive the GUI from the user's browser). `run-podman.sh` sets it to `<host>`, `<host>.local`, `iguana` and the machine's IPv4 addresses, plus any names you export in `IGUANA_ALLOWED_HOSTS`. A new LAN address needs a re-run. No wildcards. |
-| `JOTUNHEIM_USER_ROOT` | `/root/jotunheimPress` (the mount); `~/jotunheimPress` on the host | The user data root; the gallery is `<root>/iguana_studio/gallery/`. Unset in a container: `outputs/`, as before |
+| `JOTUNHEIM_USER_ROOT` | `/root/jotunheimPress` (the mount); `~/jotunheimPress` on the host | The user data root; the old gallery, and what `run.py` saves, is `<root>/iguana_studio/gallery/`. Unset in a container: `outputs/`, as before |
 | `IGUANA_STREAM_BUDGET` | `240` | Seconds a progress stream runs before it hands over to a fresh one (pytincture caps streams at 300 s). |
 
 The startup banner derives its printed URL from the same `PORT` value it binds, so the two can't
@@ -75,15 +77,17 @@ comfyui-auto/
 ├── services/
 │   ├── jobs.py          # job table, threads, params_for(), progress view/ETA (was in server.py)
 │   ├── models.py        # per-checkpoint recommended steps/CFG/size (was the page's CKPT_CONFIGS)
-│   ├── meta.py          # each output's saved settings: <gallery>/.meta/<file>.json
+│   ├── held.py          # finished outputs until their browser has them (data/held/<job id>/)
+│   ├── leftovers.py     # deletes ComfyUI's copy of a video
+│   ├── meta.py          # an output's settings record; reads the old gallery's .meta/
 │   └── vram.py          # the card's GPU memory figures from ComfyUI's /system_stats
 ├── appcode/             # pytincture modules_path — the page
 │   ├── iguana.py        #   shell: top bar, layout, mode tabs, generate/upload, wiring
 │   ├── ui/              #   browser-only modules (see "The pytincture page")
-│   ├── bff/             #   studio.py (models, jobs, progress stream) · prompts.py · gallery.py
-│   ├── static/iguana.css#   served at /istatic
+│   ├── bff/             #   studio.py (models, jobs, progress stream) · legacy.py (the old gallery, read only)
+│   ├── static/          #   served at /istatic: iguana.css, store-folder.js, store.js, zip.js
 │   └── wapyt-*.whl      #   the BROWSER's wapyt (git-ignored; dev_wheel.sh / the Containerfile)
-├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · test_cancel.py · test_meta.py · test_vram.py · smoke.py (Playwright)
+├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · test_cancel.py · test_meta.py · test_vram.py · test_held.py · test_leftovers.py · browser.py (storage and page, stand-in ComfyUI) · smoke.py (Playwright)
 ├── run.py               # CLI alternative (text2img / img2img / video only)
 ├── client.py            # ComfyUI API client: queue, poll /history, download /view
 ├── workflows/
@@ -97,9 +101,9 @@ comfyui-auto/
 │   ├── pulid.py         # person from reference photos (PuLID-FLUX, Person mode)
 │   ├── kontext.py       # Flux Kontext instruction editing (Edit mode)
 │   └── video.py         # WAN 2.2 image→video + text→video
-├── userdata.py          # where the gallery is: <root>/iguana_studio/gallery (USER_DATA_ROOT_PLAN.md)
+├── userdata.py          # where run.py saves, and the old gallery: <root>/iguana_studio/gallery
 ├── outputs/             # the gallery only in a container with no JOTUNHEIM_USER_ROOT; run-podman.sh moves an old one
-├── data/                # saved-prompts.json (volume-mounted, gitignored)
+├── data/                # held/ and the old saved-prompts.json (volume-mounted, gitignored)
 ├── temp/                # uploads (up-<hex>.png), deleted after each job / swept after 1 h
 ├── Containerfile        # python:3.13-slim amd64 + wapyt wheel stages, HEALTHCHECK /api/health
 └── run-podman.sh        # build (amd64) + run on ai-net, published on all interfaces
@@ -110,30 +114,31 @@ comfyui-auto/
 `service.py` builds the pytincture app and puts its few plain routes **in front of**
 pytincture's own (pytincture registers a catch-all `/{application}` that would swallow
 one-segment paths). `/` redirects to `/iguana/`. Everything request/response goes through
-BFF classes; binary stays plain HTTP (`POST /upload`, `GET /outputs/{f}`).
+BFF classes; binary stays plain HTTP (`POST /upload`, `GET /held/{job}/{f}`, `GET /outputs/{f}`).
 
 | Classic (`index.html`) | Now |
 |---|---|
 | `buildPrompt()` / `activePrompt()` | `appcode/ui/prompt.py` `build_prompt()` / `active_prompt()` — guarded by `tests/test_prompt.py` against 200 outputs captured from the classic page |
 | the 9 modifier `<select>`s (220 options) | `appcode/ui/modifiers.py` — data, generated from the old markup; **add options here** |
-| sidebar, saved prompts | `appcode/ui/sidebar.py` (+ `bff/prompts.py`) |
+| sidebar, saved prompts | `appcode/ui/sidebar.py`; kept by the store |
 | LoRA stack (`renderLoras`, `activeLoras`, `LORA_MODES`) | `appcode/ui/loras.py` |
 | control bars, `applyCheckpointUI/Config`, `loadCheckpoints`, source pickers, Person dropzone, `updateAnimateLength` | `appcode/ui/panels.py` (`_apply_ui` / `_apply_config`, `snap_length`) |
 | `CKPT_CONFIGS`, `_fluxConfig` | `services/models.py` `config_for()` (server-side; `Studio.checkpoints()` returns it) |
 | `generate()`, `pollJob`, job card, `showOutputs`, `showError` | `appcode/iguana.py` `generate()` + `appcode/ui/jobs.py` (progress **streamed**, see below) |
-| gallery (`galleryItems`, `renderGalleryWindow`), `openItemMenu`, `deleteOutput` | `appcode/ui/gallery.py` (`GalleryView`, `ItemMenu`), `appcode/ui/viewer.py` (`Viewer`) + `bff/gallery.py` |
-| `set*FromGallery` (fetch blob → re-upload) | `Panels.set_from_output()` → `Studio.from_output()` copies the output into `temp/` server-side |
+| gallery (`galleryItems`, `renderGalleryWindow`), `openItemMenu`, `deleteOutput` | `appcode/ui/gallery.py` (`GalleryView`, `ItemMenu`), `appcode/ui/viewer.py` (`Viewer`), over `ui/store.py` |
+| `set*FromGallery` (fetch blob → re-upload) | `Panels.set_source()`: the stored file goes through `/upload`, like a picked one |
 | `PERSIST_IDS`, `saveState/loadState` | `ui/common.py` `load_state/save_state` (same `studio_v1` key, merging writes) + each module's own ids |
-| `/generate`, `/job/{id}`, `/checkpoints`, `/loras`, `/gallery`, `/prompts`, `/comfy-status` | BFF methods (`Studio`, `Prompts`, `Gallery`); those routes are gone |
+| `/generate`, `/job/{id}`, `/checkpoints`, `/loras`, `/gallery`, `/prompts`, `/comfy-status` | BFF methods (`Studio`); those routes are gone |
 
 What changed on purpose (details in `PYTINCTURE_PLAN.md`):
 - **Progress is streamed** (`Studio.follow()`, a `@bff_stream`): state on change plus a 5 s
   heartbeat; the stream ends itself after `IGUANA_STREAM_BUDGET` with `{"type":"continue"}` and
   the page calls it again — that is how a 30-min video gets past pytincture's 300 s stream cap.
-  The running job id is in `sessionStorage`, so **a reload mid-job reconnects**.
+  Job ids are in `localStorage` (`iguana.jobs`), so **a reload or another tab picks the job up**.
 - **Animate sends an empty negative**, so `video.NEGATIVE_VIDEO` applies. The classic page sent
   the Generate panel's image negative to video jobs, silently overriding the tuned one.
-- **Previews are `data:` URLs** (FileReader): pytincture's CSP has no `blob:` in `img-src`.
+- **Previews are `data:` URLs** (FileReader). Since 2026-12-26 `service.py` (`BlobPolicy`) adds `blob:` to
+  `img-src` and `media-src`, which the gallery needs.
 - **Uploads go one file per request**; pytincture caps request bodies — 48 MiB here via
   `PytinctureConfig(max_request_body_bytes=…)` (the `MAX_REQUEST_BODY_BYTES` env var does *not*
   change it). `/upload` takes ≤ 40 MB per image.
@@ -141,15 +146,30 @@ What changed on purpose (details in `PYTINCTURE_PLAN.md`):
   inline handlers, no closures over names) — still no way for a quote in a filename to break out.
 - wapyt's layout chrome is overridden (`.wapyt-layout`, `.wapyt-cell`) to keep Iguana's look.
 
-**Gallery thumbnails** (`server.thumb_path` / `get_thumb` / `warm_thumbs`): tiles load a 280 px
-WebP (short side, for the 140 px cover-cropped tile; ~7.5 KB vs a ~1.1 MB PNG), made on first
-request and cached in `data/thumbs/` (a cache, kept out of the user's gallery; survives rebuilds;
-rebuilt when the source is newer; deleted with it). `warm_thumbs()` runs once in the background
-at start and for each job's outputs as it finishes, because on-demand is ~126 ms each and a
-first fling through 2,000 uncached tiles queued 1,400 of them behind the ones in view.
-Measured at 2,000 tiles: scroll p95 **16.7 ms, 0 frames > 50 ms** (full PNGs: 66.6 ms, 30), and
-in-view tiles painted 0.1 s after scrolling stops. Videos keep `<video preload=metadata>` (no
-ffmpeg in the image). Clicking a tile still opens the full image.
+### Storage: the browser keeps everything
+
+Since 2026-12-26 (`BROWSER_GALLERY_PLAN.md`, with every decision). Outputs, their settings and saved prompts are
+kept where the browser runs; the server has no gallery.
+
+- **`window.iguanaStore`** (`static/store.js`) is the one interface, over IndexedDB or a chosen folder
+  (`store-folder.js`, File System Access API: Chromium on a computer, secure context only). `ui/store.py` is its
+  Python face; files stay JavaScript Blobs and never become Python bytes. Every failure is a `StoreError` with a `code`.
+- **The folder is the truth**: whatever images are in it are the gallery. Records are in `iguana-data/`. When it needs
+  permission or is gone, the page says so; it is never swapped for browser storage silently.
+- **Hand-over**: a finished job's files are in `data/held/<job id>/`. `ui/jobs.py` `collect()` fetches, stores, and only
+  then calls `Studio.collected()`. `ui/pending.py` keeps the ids; `tend()` picks up any job no tab has touched for 15 s.
+  Unclaimed ones are deleted after 24 h. The start-up sweep runs only under `service.py`'s `__main__`, because the BFF
+  imports `service` again while jobs run.
+- **Two files are the same item only if their bytes are** (`sameBytes`); that one rule covers a job collected
+  twice, an import run twice and a move that was cut off.
+- **Object URLs hold memory until released**: `Thumbs` (gallery) and `Viewer` keep a few and release the rest.
+- **Export / import** (`static/zip.js`, `ui/transfer.py`): stored zips of ≤ 1 GB; an import is checked whole first.
+- **The old gallery** is read through `Legacy.list()` and `/outputs/{f}`; nothing writes or deletes there but `run.py`.
+- **ComfyUI keeps nothing lasting**: `workflows/scratch.py` rewrites the finished graph (`SaveImage` → `PreviewImage`,
+  `SaveVideo` → `iguana/<job id>`), uploads go to its temp folder, and `services/leftovers.py` deletes the video. The
+  job id in the name matters: ComfyUI reports a cached save again without writing the file.
+- **`tests/browser.py`** is the test for all of this. In it, wait for async conditions with `until()`:
+  Playwright's `wait_for_function` takes a promise for a yes.
 
 Traps: BFF modules are re-executed per call (state lives in `services/*`); a `js.window.__x`
 inside a class is name-mangled by Python; `float("140px")` fails where JS `parseFloat` works
@@ -313,10 +333,8 @@ prompt is `SAVED_PROMPT_FIELDS` = the sidebar's `PROMPT_FIELDS` (manual text + n
 plus `neg-prompt` — deliberately **not** the checkpoint, LoRAs or sampler numbers, which belong
 to a mode; reloading a prompt must not swap the model. Loading over a non-empty, different
 sidebar asks first, and a saved dropdown value that no longer exists falls back to `—`.
-They live **server-side** in `data/saved-prompts.json` (atomic write, a lock around
-read-modify-write), not in `localStorage`, so they survive a cleared browser and a container
-rebuild and are the same in every browser. The server bounds sizes (name ≤ 80, value ≤ 4000,
-≤ 40 fields) but leaves which field ids exist to the page.
+They are kept by the store, with the gallery. `store.js` bounds sizes (name ≤ 80, value ≤ 4000, ≤ 40 fields)
+but leaves which field ids exist to the page.
 
 **Gallery** — collapsed it is just a header strip under the output area. Open, it *takes over the
 display area*: `.gallery-section` gets `flex: 1` and `.output-area` is hidden (via a
@@ -356,7 +374,7 @@ Opening the gallery hides the output area, so `closeGallery()` runs from `genera
 would be generated behind a covering panel.
 
 **Deleting** — result cards and gallery tiles both carry a delete control (`Delete` / `✕`) calling
-`deleteOutput()`, which confirms, hits `DELETE /outputs/{name}`, then drops **every** element whose
+`GalleryView.delete()`, which confirms, removes it from the store, then drops **every** element whose
 `data-file` matches. That matters because one image can be on screen twice at once (result column
 *and* gallery); tagging both containers with `data-file` is what keeps them from going out of sync.
 It then filters the name out of `galleryItems`, takes the count from *that*, and re-renders —
@@ -684,7 +702,7 @@ subcommand, and none of the GUI's per-checkpoint step/CFG tuning, so lightning m
 explicit `--steps 6 --cfg 2`.
 
 **2. Jobs are in-memory only.** `JOBS` in `services/jobs.py` has no eviction and no persistence:
-it grows for the process lifetime and every job is lost on restart. This bites harder since Animate
+it grows for the process lifetime and every running job is lost on restart (finished ones are held on disk). This bites harder since Animate
 landed — losing a 3 s still is nothing, losing a several-minute video job is not.
 
 ## Video — WAN 2.2 TI2V 5B (Animate)
@@ -826,11 +844,8 @@ gallery tile, and a button in the viewer) puts that back: the mode, the prompt r
 mode's controls and the LoRA stack. Results and the viewer show it as one line —
 `model · size · steps · CFG · seed` (`ui/common.py` `settings_line()`).
 
-- **One record per output: `<gallery>/.meta/<file>.json`** (`services/meta.py`), written by
-  `jobs._save_settings()` when the job finishes, images and videos alike. It lives in the
-  user's gallery folder, not in `data/` with the thumbnails: a thumbnail can be made again,
-  an image's settings cannot. `.meta` is a folder and `server.gallery()` lists files only, so
-  it never shows as an output. `delete_output()` removes the record with the file.
+- **One record per output**, made by `services/meta.py` when the job finishes and held with its files; the browser
+  stores both together, images and videos alike.
 - **A record** is `{v, task, created, settings, ui}`. `settings` is what the server ran with,
   only the fields that task uses (`TASK_FIELDS`). `ui` is the page's own control values:
   `{mode, values: {element id: value}, loras}`. As with saved prompts, **the page decides
@@ -844,9 +859,8 @@ mode's controls and the LoRA stack. Results and the viewer show it as one line �
 - **Saving the record never fails a job.** A write error is logged and the output just has
   no Reuse action.
 - **The finished job carries its record** (`job["meta"]`), so the result card needs no
-  second request. The gallery listing carries a `meta` flag per item (one directory listing,
-  `meta.names()`), which is what shows or hides the action; the record itself is read on
-  demand (`Gallery.meta(name)`).
+  second request. The store's list carries a `meta` flag per item, which is what shows or hides the action; the record itself is read on
+  demand (`store.meta(name)`).
 - **Reuse** is `Iguana.reuse()`: `Sidebar.apply()`, `Panels.apply()`, `LoraStack.apply()`.
   `Panels.apply()` runs `_apply_ui` only — `_apply_config` would stamp the model's
   recommended numbers over the saved ones. A model or option that is no longer offered
@@ -870,14 +884,13 @@ Plain HTTP (everything else is BFF — `/iguana/bff-docs` lists those):
 | GET | `/` | Redirects to `/iguana/`, the page |
 | GET | `/api/health` | `{"ok": true}` — `stack status`, the container HEALTHCHECK |
 | POST | `/upload` | Multipart `files` → `{"ids": [...]}` in `temp/`; ≤ 40 MB each, images only |
-| GET | `/outputs/{filename}` | Serves one generated file |
-| GET | `/thumbs/{filename}?v=<mtime>` | Gallery tile: 280 px WebP of an output image, cached in `data/thumbs/`; immutable-cacheable with `v` |
+| GET | `/held/{job_id}/{name}` | A finished output, until its browser has it (`no-store`) |
+| GET | `/outputs/{filename}` | One file of the old gallery |
 | GET | `/debug/nodes` | Every node class ComfyUI knows — useful for the breakage above |
 | POST | `/debug/workflow` | Dry-run a graph and return the JSON without queueing |
 
 BFF: `Studio` (`checkpoints`, `loras`, `comfy_status`, `generate(task, fields, upload_ids)`,
-`from_output`, `job`, `cancel`, `free_memory`, `follow` — the stream), `Prompts` (`all`, `save`, `delete`), `Gallery`
-(`items`, `meta`, `delete`). `generate()` also takes `ui`, the page's control values. `generate()` coerces numbers itself (no `Form()` anymore).
+`job`, `cancel`, `collected`, `free_memory`, `follow` — the stream), `Legacy` (`list`). `generate()` also takes `ui`, the page's control values. `generate()` coerces numbers itself (no `Form()` anymore).
 
 ## Key design decisions
 - **The page streams; `client.py` uses a websocket.** The page follows a job over
@@ -887,11 +900,9 @@ BFF: `Studio` (`checkpoints`, `loras`, `comfy_status`, `generate(task, fields, u
 - **Threading** — each generation runs in a `daemon=True` thread; no queue, no worker pool.
 - **No JS build step** — the page is Python modules under `appcode/` that pytincture ships to
   Pyodide, plus one stylesheet.
-- **Path traversal protection** — `GET /outputs/{filename}` and `server.delete_output()` apply
-  `Path(filename).name` to strip any directory part. Delete additionally refuses anything outside
-  `MEDIA_SUFFIXES`, the same set `server.gallery()` lists by. Uploads are named by the server
-  (`up-<hex>.<ext>`); the BFF only accepts ids matching that pattern, and `from_output()` only
-  basenames of images already in the gallery.
+- **Path traversal protection** — `GET /outputs/{filename}` applies `Path(filename).name` and serves only
+  `MEDIA_SUFFIXES`; `/held/` takes only a UUID and a plain name. Uploads are named by the server
+  (`up-<hex>.<ext>`); the BFF only accepts ids matching that pattern.
 - **Uploads are ephemeral** — temp files are unlinked in the job's `finally` block.
 - **Per-model defaults are a UX affordance, not a constraint** — switching checkpoint overwrites
   the steps/cfg/resolution boxes, and for FLUX relabels CFG → Guidance and hides the negative

@@ -1,0 +1,1060 @@
+"""The browser's side of the gallery, in a real browser (BROWSER_GALLERY_PLAN.md S-3 to S-6).
+
+    CHROME=…/chrome [WAPYT_WHEEL=…] uv run --with playwright --with-requirements requirements.txt python tests/browser.py [name…]
+
+Runs its own copy of the server on a free port, so nothing here touches data/ or a gallery.
+Checks marked BOTH run once for browser storage and once for a folder. The folder is one of the
+browser's private ones, handed to the page instead of the picker (a picker needs a person;
+tests/folder-check.html is for that). Each check gets a fresh browser profile; they run
+side by side. The page_* checks use the whole page with a stand-in for ComfyUI; they need wapyt
+installed and its browser wheel in appcode/ (or at WAPYT_WHEEL). A prompt with HOLD in it stays
+running until the check lets it go.
+"""
+from __future__ import annotations
+
+import asyncio
+import http.server
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import struct
+import tempfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+import uuid
+import zipfile
+import zlib
+from pathlib import Path
+
+from playwright.async_api import async_playwright
+
+APP = Path(__file__).resolve().parent.parent
+CHROME = os.environ.get("CHROME") or None
+
+PICKER = """
+window.showDirectoryPicker = async () =>
+  (await navigator.storage.getDirectory()).getDirectoryHandle('Pictures', {create: true});
+"""
+HELPERS = """
+window.S = window.iguanaStore;
+window.png = async (w, h, color) => { const c = new OffscreenCanvas(w, h), g = c.getContext('2d');
+  g.fillStyle = color; g.fillRect(0, 0, w, h); return c.convertToBlob({type: 'image/png'}); };
+window.hash = async b => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))).join();
+window.code = async p => { try { await p; return 'ok'; } catch (e) { return e.code; } };
+window.disk = async (...path) => { let d = await (await navigator.storage.getDirectory()).getDirectoryHandle('Pictures', {create: true});
+  for (const p of path) d = await d.getDirectoryHandle(p, {create: true}); return d; };
+window.ls = async (...path) => { const o = []; for await (const k of (await disk(...path)).keys()) o.push(k); return o.sort(); };
+window.drop = async (dir, name, data) => { const h = await dir.getFileHandle(name, {create: true}), w = await h.createWritable();
+  await w.write(data); await w.close(); };
+window.names = async () => (await S.items()).map(i => i.name);
+"""
+
+
+def png(width: int, height: int, rgb: bytes) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = (b"\0" + rgb * width) * height
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+class Comfy(http.server.BaseHTTPRequestHandler):
+    """As much of ComfyUI as the app talks to. No websocket, so jobs are polled."""
+    jobs: dict = {}
+    files: dict = {}
+    released: set = set()
+    uploads: list = []
+    video = b""
+
+    def log_message(self, *a):
+        pass
+
+    def reply(self, data, kind="application/json"):
+        body = data if isinstance(data, bytes) else json.dumps(data).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        if path == "/system_stats":
+            self.reply({"devices": [{"vram_total": 12 << 30, "vram_free": 8 << 30}]})
+        elif path == "/object_info/CheckpointLoaderSimple":
+            self.reply({"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["sd_xl_base_1.0.safetensors"]]}}}})
+        elif path == "/object_info/LoraLoader":
+            self.reply({"LoraLoader": {"input": {"required": {"lora_name": [[]]}}}})
+        elif path.startswith("/history/"):
+            job = self.jobs.get(path.rsplit("/", 1)[1])
+            held = job and "HOLD" in job["text"] and not any(r in job["text"] for r in self.released)
+            self.reply({} if not job or held else {job["id"]: {"status": {"status_str": "success"}, "outputs": {
+                "9": {"images": [{"filename": job["file"], "subfolder": "", "type": "output"}]}}}})
+        elif path == "/view":
+            self.reply(self.files[urllib.parse.parse_qs(query)["filename"][0]], "application/octet-stream")
+        else:
+            self.reply({"queue_running": [], "queue_pending": []})
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/upload/image":
+            self.uploads.append(body)
+            return self.reply({"name": "source.png"})
+        if self.path == "/prompt":
+            graph = json.loads(body)["prompt"]
+            video = any(n["class_type"] == "SaveVideo" for n in graph.values())
+            job_id = str(uuid.uuid4())
+            name = f"x_{len(self.jobs):05d}_.{'mp4' if video else 'png'}"
+            self.files[name] = self.video if video else png(320, 200, os.urandom(3))
+            self.jobs[job_id] = {"id": job_id, "file": name, "text": json.dumps(graph)}
+            return self.reply({"prompt_id": job_id})
+        self.reply({})
+
+
+class Server:
+    def __init__(self) -> None:
+        self.dir = Path(tempfile.mkdtemp(prefix="iguana-browser-"))
+        skip = shutil.ignore_patterns("data", "outputs", "temp", "venv", ".venv", "__pycache__", "shots")
+        shutil.copytree(APP, self.dir / "app", ignore=skip)
+        wheel = os.environ.get("WAPYT_WHEEL")
+        if wheel:
+            shutil.copy(wheel, self.dir / "app" / "appcode")
+        self.has_page = bool(list((self.dir / "app" / "appcode").glob("wapyt-*.whl")))
+        self.comfy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Comfy)
+        threading.Thread(target=self.comfy.serve_forever, daemon=True).start()
+        if shutil.which("ffmpeg"):                           # VP9: Chromium has no H.264 of its own
+            clip = self.dir / "clip.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x96:rate=8:duration=1",
+                            "-c:v", "libvpx-vp9", str(clip)], check=True)
+            Comfy.video = clip.read_bytes()
+        self.old = self.dir / "root" / "iguana_studio" / "gallery"          # what the server kept before
+        (self.old / ".meta").mkdir(parents=True)
+        for i in range(3):
+            (self.old / f"old_{i}.png").write_bytes(png(40 + i, 30, b"xyz"))
+        (self.old / ".meta" / "old_1.png.json").write_text(json.dumps(
+            {"v": 1, "task": "text2img", "created": 1_700_000_000.5, "settings": {"seed": 7}, "ui": {}}))
+        (self.dir / "app" / "data").mkdir(exist_ok=True)
+        (self.dir / "app" / "data" / "saved-prompts.json").write_text(json.dumps(
+            [{"name": "old prompt", "fields": {"f-extra": "from the server"}, "saved": 1_700_000_000}]))
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        env = {**os.environ, "PORT": str(self.port), "IGUANA_HOST": "127.0.0.1", "COMFY_HOST": "127.0.0.1",
+               "COMFY_PORT": str(self.comfy.server_port), "IGUANA_ALLOWED_HOSTS": "lan.test", "JOTUNHEIM_USER_ROOT": str(self.dir / "root")}
+        self.log = open(self.dir / "log", "w")
+        self.proc = subprocess.Popen([sys.executable, "service.py"], cwd=self.dir / "app", env=env,
+                                     stdout=self.log, stderr=subprocess.STDOUT)
+        self.url = f"http://localhost:{self.port}"
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(self.url + "/api/health", timeout=1)
+                return
+            except OSError:
+                time.sleep(0.1)
+        raise RuntimeError((self.dir / "log").read_text()[-2000:])
+
+    def held(self) -> list[str]:
+        d = self.dir / "app" / "data" / "held"
+        return sorted(p.name for p in d.iterdir()) if d.is_dir() else []
+
+    def close(self) -> None:
+        self.comfy.shutdown()
+        self.proc.terminate()
+        self.proc.wait(10)
+        self.log.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+async def tab(ctx, url: str, before: str = ""):
+    """A blank page of the server's own origin, under its security policy, with the store."""
+    pg = await ctx.new_page()
+    await pg.goto(url + "/api/health")
+    await pg.evaluate(PICKER + before + ";0")
+    await pg.add_script_tag(url=url + "/istatic/store-folder.js")
+    await pg.add_script_tag(url=url + "/istatic/store.js")
+    await pg.evaluate(HELPERS + ";0")
+    return pg
+
+
+CHECKS = {}
+
+
+def check(both: bool = False):
+    """page_* checks get no blank page: they open the real one themselves."""
+    def add(fn):
+        for place in (("browser", "folder") if both else ("browser",)):
+            CHECKS[f"{fn.__name__}[{place}]" if both else fn.__name__] = (fn, place)
+        return fn
+    return add
+
+
+def same(got, want, what: str) -> None:
+    if got != want:
+        raise AssertionError(f"{what}: got {got!r}, wanted {want!r}")
+
+
+# ── both places ──────────────────────────────────────────────────────────────
+
+@check(both=True)
+async def keeps_what_it_is_given(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => {
+        const a = await png(1200, 800, 'red'), b = await png(300, 900, 'blue');
+        const v = new Blob([new Uint8Array(9 << 20).fill(7)], {type: 'video/mp4'});
+        await S.add({name: 'a.png', size: a.size, created: 100, job_id: 'j1', meta: {settings: {seed: 7}}}, a);
+        await S.add({name: 'v.mp4', created: 300}, v);
+        await S.add({name: 'b.png', created: 200}, b);
+        const t = await S.thumbUrl('a.png'), bmp = await createImageBitmap(await (await fetchBlob(t)));
+        return {state: await S.state(), items: await S.items(), meta: await S.meta('a.png'), none: await S.meta('b.png'),
+                same: [await hash(a) === await hash(await S.blob('a.png')), await hash(v) === await hash(await S.blob('v.mp4'))],
+                thumb: [bmp.width, bmp.height], videoThumb: await S.thumbUrl('v.mp4'), usage: (await S.usage()).count}; }""")
+    same(r["state"], place, "state")
+    same([i["name"] for i in r["items"]], ["v.mp4", "b.png", "a.png"], "newest first")
+    same([(i["type"], i["meta"], i["job_id"]) for i in r["items"]],
+         [("video/mp4", False, None), ("image/png", False, None), ("image/png", True, "j1")], "items")
+    same(r["meta"], {"settings": {"seed": 7}}, "settings")
+    same((r["none"], r["same"], r["thumb"], r["videoThumb"], r["usage"]),
+         (None, [True, True], [420, 280], None, 3), "contents")
+    await pg.close()
+    pg = await tab(ctx, url)
+    same(await pg.evaluate("async () => [await S.state(), await names(), (await S.blob('v.mp4')).size]"),
+         [place, ["v.mp4", "b.png", "a.png"], 9 << 20], "after a reload")
+
+
+@check(both=True)
+async def shows_an_object_url(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => {
+        await S.add({name: 'a.png'}, await png(20, 10, 'red'));
+        const u = await S.url('a.png'), im = new Image(); im.src = u; await im.decode();
+        S.release(u); return [im.naturalWidth, im.naturalHeight]; }""")
+    same(r, [20, 10], "an image under the page's security policy")
+
+
+@check(both=True)
+async def deletes_every_part(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => {
+        for (const n of ['a.png', 'b.png']) await S.add({name: n, meta: {x: 1}}, await png(9, 9, n === 'a.png' ? 'red' : 'blue'));
+        await S.thumbUrl('a.png'); await S.remove('a.png'); await S.remove('a.png');
+        const d = await new Promise(ok => { const r = indexedDB.open('iguana_studio'); r.onsuccess = () => ok(r.result); });
+        const keys = s => new Promise(ok => { const r = d.transaction(s).objectStore(s).getAllKeys(); r.onsuccess = () => ok(r.result); });
+        return {names: await names(), blob: await code(S.blob('a.png')), meta: await S.meta('a.png'),
+                items: await keys('items'), blobs: await keys('blobs')}; }""")
+    same((r["names"], r["blob"], r["meta"]), (["b.png"], "missing", None), "after deleting")
+    if place == "browser":
+        same((r["items"], r["blobs"]), (["b.png"], ["b.png"]), "what IndexedDB holds")
+    else:
+        same(await pg.evaluate("ls('Iguana Studio', 'iguana-data', 'settings')"), ["b.png.json"], "records")
+
+
+@check(both=True)
+async def adding_again_makes_no_second_item(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => {
+        const a = await png(50, 50, 'red'), b = await png(50, 50, 'blue');
+        const one = await S.add({name: 'a.png', job_id: 'j'}, a), again = await S.add({name: 'a.png', job_id: 'j'}, a);
+        const other = await S.add({name: 'a.png'}, b), other2 = await S.add({name: 'a.png'}, b);
+        return [one, again, other, other2, (await names()).sort(), await hash(a) === await hash(await S.blob('a.png'))]; }""")
+    same(r, ["a.png", "a.png", "a-2.png", "a-2.png", ["a-2.png", "a.png"], True], "names")
+
+
+@check(both=True)
+async def a_second_tab_sees_changes(ctx, url, pg, place):
+    two = await tab(ctx, url)
+    await two.evaluate("async () => { await S.items(); window.told = new Promise(ok => S.onChange(async () => ok(await names()))); return 0 }")
+    await pg.evaluate("async () => S.add({name: 'a.png'}, await png(9, 9, 'red'))")
+    same(await two.evaluate("Promise.race([told, new Promise(ok => setTimeout(ok, 5000, 'nothing'))])"), ["a.png"], "the other tab")
+
+
+@check(both=True)
+async def two_tabs_saving_the_same_output_make_one(ctx, url, pg, place):
+    two = await tab(ctx, url)
+    add = "async () => S.add({name: 'a.png', job_id: 'j'}, await png(400, 400, 'red'))"
+    same(await asyncio.gather(pg.evaluate(add), two.evaluate(add)), ["a.png", "a.png"], "names given")
+    same(await pg.evaluate("names()"), ["a.png"], "items")
+
+
+@check(both=True)
+async def refuses_what_is_not_whole_or_not_media(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => { const b = await png(9, 9, 'red');
+        return [await code(S.add({name: 'a.png', size: b.size + 1}, b)), await code(S.add({name: 'a.png'}, new Blob([]))),
+                await code(S.add({name: 'a.html'}, b)), await S.add({name: '../x/..a:b.png'}, b), await names()]; }""")
+    same(r, ["short", "short", "bad", "_x_..a_b.png", ["_x_..a_b.png"]], "codes and names")
+
+
+@check(both=True)
+async def an_unreadable_image_is_still_kept(ctx, url, pg, place):
+    r = await pg.evaluate("async () => { await S.add({name: 'a.png'}, new Blob(['not a png'])); return [await names(), await S.thumbUrl('a.png')]; }")
+    same(r, [["a.png"], None], "item and thumbnail")
+
+
+@check(both=True)
+async def a_failed_write_leaves_no_item(ctx, url, pg, place):
+    if place == "browser":                               # really full, not a pretend error
+        cdp = await ctx.new_cdp_session(pg)
+        await cdp.send("Storage.overrideQuotaForOrigin", {"origin": url, "quotaSize": 2 << 20})
+        r = await pg.evaluate("""async () => { await S.add({name: 'ok.png'}, await png(9, 9, 'red'));
+            const big = new Blob([crypto.getRandomValues(new Uint8Array(65536)), new Uint8Array(12 << 20)]);
+            return [await code(S.add({name: 'big.mp4'}, big)), await names()]; }""")
+        same(r, ["full", ["ok.png"]], "a full browser")
+        return
+    r = await pg.evaluate("""async () => { await S.add({name: 'ok.png'}, await png(9, 9, 'red'));
+        const real = FileSystemFileHandle.prototype.createWritable, out = [];
+        for (const failing of ['a.png', 'a.png.json']) {
+          FileSystemFileHandle.prototype.createWritable = async function (...x) { const w = await real.apply(this, x);
+            if (this.name === failing) w.write = async () => { throw new DOMException('full', 'QuotaExceededError'); }; return w; };
+          out.push(await code(S.add({name: 'a.png'}, await png(9, 9, 'blue'))));
+        }
+        FileSystemFileHandle.prototype.createWritable = real;
+        return [out, await names(), await ls('Iguana Studio'), await ls('Iguana Studio', 'iguana-data', 'settings')]; }""")
+    same(r, [["full", "full"], ["ok.png"], ["iguana-data", "ok.png"], ["ok.png.json"]], "a full drive")
+
+
+@check(both=True)
+async def prompts_are_saved_overwritten_and_deleted(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => { const p = (name, x, saved) => S.savePrompt({name, fields: {'f-extra': x}, saved});
+        await p('one', 'a', 1); await p('two', 'b', 2); await p(' one ', 'c', 3);
+        const list = (await S.prompts()).map(q => [q.name, q.fields['f-extra']]);
+        await S.removePrompt('two'); await S.removePrompt('nope');
+        return [list, (await S.prompts()).map(q => q.name), await code(p('', 'x')), await code(p('n'.repeat(81), 'x')),
+                await code(p('n', 'x'.repeat(4001)))]; }""")
+    same(r, [[["one", "c"], ["two", "b"]], ["one"], "bad", "bad", "bad"], "prompts")
+
+
+@check(both=True)
+async def a_thousand_items_list_quickly(ctx, url, pg, place):
+    ms = await pg.evaluate("""async (place) => {
+        const b = await png(8, 8, 'red'), bytes = await b.arrayBuffer();
+        if (place === 'browser') {
+          await S.items();
+          const d = await new Promise(ok => { const r = indexedDB.open('iguana_studio'); r.onsuccess = () => ok(r.result); });
+          await new Promise(ok => { const t = d.transaction(['items', 'blobs'], 'readwrite'); t.oncomplete = ok;
+            for (let i = 0; i < 1000; i++) { const name = `n${i}.png`;
+              t.objectStore('items').add({name, type: 'image/png', size: b.size, created: i, job_id: null, meta: {ui: 'x'.repeat(800)}});
+              t.objectStore('blobs').put(b, name); } });
+        } else {
+          const d = await disk('Iguana Studio'), s = await disk('Iguana Studio', 'iguana-data', 'settings');
+          for (let i = 0; i < 1000; i += 50) await Promise.all(Array.from({length: 50}, async (_, k) => { const name = `n${i + k}.png`;
+            await drop(d, name, bytes); await drop(s, name + '.json', JSON.stringify({created: i + k, meta: {ui: 'x'.repeat(800)}})); }));
+        }
+        const time = async () => { const t = performance.now(), n = (await S.items()).length; return [n, Math.round(performance.now() - t)]; };
+        return [await time(), await time()]; }""", place)
+    print(f"    1,000 items [{place}]: first {ms[0][1]} ms, then {ms[1][1]} ms")
+    same([ms[0][0], ms[1][0]], [1000, 1000], "count")
+    if ms[1][1] > 1000:
+        raise AssertionError(f"listing 1,000 items took {ms[1][1]} ms")
+
+
+# ── the folder ───────────────────────────────────────────────────────────────
+
+@check()
+async def the_folder_is_the_truth(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => {
+        const p = await disk(); await drop(p, 'holiday.png', await png(9, 9, 'green'));
+        await S.chooseFolder(); const d = await disk('Iguana Studio');
+        await S.add({name: 'a.png'}, await png(9, 9, 'red'));
+        await drop(d, 'theirs.jpg', await png(9, 9, 'blue')); await drop(d, 'notes.txt', 'mine'); await d.getDirectoryHandle('sub.png', {create: true});
+        const first = (await names()).sort();
+        let told = 0; S.onChange(() => told++); await S.items(); window.dispatchEvent(new Event('focus'));
+        await new Promise(ok => setTimeout(ok, 300)); told = 0;
+        await d.removeEntry('a.png'); window.dispatchEvent(new Event('focus')); await new Promise(ok => setTimeout(ok, 300));
+        const toldOnce = told; window.dispatchEvent(new Event('focus')); await new Promise(ok => setTimeout(ok, 300));
+        const after = await names(), toldAfter = told; await S.remove('theirs.jpg');
+        return {first, after, toldOnce, toldAfter, txt: await code(S.remove('notes.txt')), left: await ls('Iguana Studio'), pictures: await ls()}; }""")
+    same(r["first"], ["a.png", "theirs.jpg"], "what is in the folder")
+    same((r["after"], r["toldOnce"], r["toldAfter"]), (["theirs.jpg"], 1, 1), "after one was removed outside the page")
+    same((r["txt"], r["left"], r["pictures"]),
+         ("bad", ["iguana-data", "notes.txt", "sub.png"], ["Iguana Studio", "holiday.png"]), "other files")
+
+
+@check()
+async def picking_the_folder_itself_works(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => { const d = await disk('Iguana Studio'); window.showDirectoryPicker = async () => d;
+        const chosen = await S.chooseFolder(); await S.add({name: 'a.png'}, await png(9, 9, 'red')); return [chosen, await ls('Iguana Studio')]; }""")
+    same(r, [True, ["a.png", "iguana-data"]], "no folder inside the folder")
+
+
+@check()
+async def no_folder_chosen_changes_nothing(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => { window.showDirectoryPicker = async () => { throw new DOMException('no', 'AbortError'); };
+        const chosen = await S.chooseFolder(); await S.add({name: 'a.png'}, await png(9, 9, 'red')); return [chosen, await S.state(), await names()]; }""")
+    same(r, [False, "browser", ["a.png"]], "a refused or cancelled picker")
+
+
+@check()
+async def a_folder_without_permission_waits(ctx, url, pg, place):
+    await pg.evaluate("async () => { await S.chooseFolder(); await S.add({name: 'a.png'}, await png(9, 9, 'red')); return 0 }")
+    await pg.close()
+    pg = await tab(ctx, url, """window.perm = 'prompt'; FileSystemHandle.prototype.queryPermission = async () => perm;
+        FileSystemHandle.prototype.requestPermission = async () => perm = window.answer;""")
+    r = await pg.evaluate("""async () => { const b = await png(9, 9, 'blue'); const out = [await S.state(), await code(S.add({name: 'b.png'}, b)), await code(S.items())];
+        window.answer = 'denied'; out.push(await S.reconnect(), await S.state());
+        window.answer = 'granted'; out.push(await S.reconnect(), await S.state(), await S.add({name: 'b.png'}, b), (await names()).sort());
+        perm = 'prompt'; window.dispatchEvent(new Event('focus')); await new Promise(ok => setTimeout(ok, 200)); out.push(await S.state()); return out; }""")
+    same(r, ["reconnect", "reconnect", "reconnect", False, "reconnect", True, "folder", "b.png", ["a.png", "b.png"], "reconnect"], "states")
+
+
+@check()
+async def a_folder_that_is_gone_says_so(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => { await S.chooseFolder(); await S.add({name: 'a.png'}, await png(9, 9, 'red'));
+        await (await disk()).removeEntry('Iguana Studio', {recursive: true});
+        const out = [await code(S.add({name: 'b.png'}, await png(9, 9, 'blue'))), await S.state(), await code(S.items())];
+        out.push(await S.chooseFolder(), await names()); return out; }""")
+    same(r, ["gone", "gone", "gone", True, []], "states")
+
+
+@check()
+async def damaged_prompts_are_not_overwritten(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => { await S.chooseFolder(); await S.savePrompt({name: 'a', fields: {}});
+        const d = await disk('Iguana Studio', 'iguana-data'); await drop(d, 'prompts.json', '[{"name": "a", ');
+        return [await code(S.savePrompt({name: 'b', fields: {}})), await (await (await d.getFileHandle('prompts.json')).getFile()).text()]; }""")
+    same(r, ["damaged", '[{"name": "a", '], "prompts.json")
+
+
+@check()
+async def moving_to_a_folder_loses_nothing(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => {
+        const h = {}; let n = 0;
+        for (const c of ['red', 'green', 'blue', 'gold']) { const b = await png(60, 60, c); h[c + '.png'] = await hash(b);
+          await S.add({name: c + '.png', created: ++n, meta: {c}}, b); }
+        await S.savePrompt({name: 'p', fields: {x: 'new'}, saved: 5}); await S.savePrompt({name: 'q', fields: {x: 'old'}, saved: 1});
+        await S.chooseFolder(); await S.savePrompt({name: 'q', fields: {x: 'newer'}, saved: 9});
+        const before = [await names(), await S.leftInBrowser()];
+        const real = FileSystemFileHandle.prototype.createWritable;            // cut off at the third
+        FileSystemFileHandle.prototype.createWritable = async function (...x) { if (this.name === 'blue.png') throw new DOMException('full', 'QuotaExceededError'); return real.apply(this, x); };
+        const cut = await code(S.moveToFolder()), half = [await names(), await S.leftInBrowser()];
+        FileSystemFileHandle.prototype.createWritable = real;
+        const steps = [], moved = await S.moveToFolder((a, b) => steps.push([a, b]));
+        const whole = (await Promise.all(Object.entries(h).map(async ([k, v]) => v === await hash(await S.blob(k))))).every(Boolean);
+        return {before, cut, half, moved, steps, whole, names: await names(), left: await S.leftInBrowser(), meta: await S.meta('gold.png'),
+                prompts: (await S.prompts()).map(p => [p.name, p.fields.x])}; }""")
+    same((r["before"], r["cut"], r["half"]), ([[], 6], "full", [["green.png", "red.png"], 4]), "cut off halfway")
+    same((r["moved"], r["steps"], r["whole"], r["left"]), (2, [[1, 2], [2, 2]], True, 0), "run again")
+    same((r["names"], r["meta"]), (["gold.png", "blue.png", "green.png", "red.png"], {"c": "gold"}), "order and settings")
+    same(r["prompts"], [["q", "newer"], ["p", "new"]], "prompts")
+
+
+@check()
+async def a_browser_that_stores_nothing_says_so(ctx, url, pg, place):
+    pg = await tab(ctx, url, "IDBFactory.prototype.open = () => { throw new DOMException('no', 'SecurityError'); };")
+    r = await pg.evaluate("async () => [await S.state(), await code(S.items()), await code(S.add({name: 'a.png'}, await png(9, 9, 'red')))]")
+    same(r, ["refused", "refused", "refused"], "codes")
+
+
+# ── the whole page ───────────────────────────────────────────────────────────
+
+async def page(ctx, url: str, before: str = "", place: str = "browser", legacy: bool = False):
+    """`legacy`: let it offer the old gallery (every check shares the server that has one)."""
+    pg = await ctx.new_page()
+    if not legacy:
+        await pg.add_init_script("""try { localStorage.getItem('iguana.legacy') ||
+            localStorage.setItem('iguana.legacy', '{"asked": true}'); } catch {}""")
+    await pg.add_init_script("""window.showDirectoryPicker = async () => {
+        if (!navigator.userActivation.isActive) throw new DOMException('no click', 'SecurityError');
+        return (await navigator.storage.getDirectory()).getDirectoryHandle('Pictures', {create: true}); };
+        """ + before)
+    await pg.goto(url + "/iguana/")
+    await loaded(pg)
+    if place == "folder":
+        await pg.click("#store-notice [data-place=choose]")
+        await pg.wait_for_function("document.getElementById('gallery-place').textContent === 'Pictures/Iguana Studio'")
+    return pg
+
+
+async def loaded(pg) -> None:
+    await pg.wait_for_function("document.querySelectorAll('#g-checkpoint option').length > 0 && window.iguanaStore"
+                               " && !/loading/.test(document.getElementById('gallery-count').textContent)"
+                               " && /connected/.test(document.getElementById('status-label').textContent)", timeout=45_000)
+    await pg.evaluate("window.S = window.iguanaStore; window.names = async () => (await S.items()).map(i => i.name); 0")
+
+
+async def generate(pg, prompt: str, wait: str = ".output-card") -> None:
+    await pg.fill("#f-extra", prompt)
+    await pg.click("#top-gen-btn")
+    await pg.wait_for_selector(wait, timeout=20_000)
+
+
+async def until(pg, js: str, arg=None, seconds: float = 20) -> None:
+    """Waits for an async condition. (wait_for_function takes the promise itself for a yes.)"""
+    end, last = time.time() + seconds, None
+    while time.time() < end:
+        try:
+            last = await pg.evaluate(js, arg)
+        except Exception as exc:  # noqa: BLE001 - e.g. the folder is not back yet
+            last = str(exc)[:200]
+        if last is True:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"waited {seconds}s for {js[:120]}: {last}")
+
+
+async def saved(pg, count: int) -> list[str]:
+    """The gallery's names, once there are `count` and no job is outstanding."""
+    await until(pg, """async n => (await iguanaStore.items()).length === n &&
+        (localStorage.getItem('iguana.jobs') || '[]') === '[]'""", count)
+    return await pg.evaluate("names()")
+
+
+async def pending(pg) -> list[str]:
+    return await pg.evaluate("JSON.parse(localStorage.getItem('iguana.jobs') || '[]').map(j => j.id)")
+
+
+async def open_gallery(pg) -> None:
+    await pg.click(".gallery-title")
+    await pg.wait_for_selector("#gallery-grid.open")
+
+
+@check(both=True)
+async def page_keeps_what_it_makes(ctx, url, server, place):
+    pg = await page(ctx, url, place=place)
+    await generate(pg, "a red cube")
+    name, = await saved(pg, 1)
+    same(bool(re.fullmatch(r"text2img-\d{8}-\d{6}-[0-9a-f]{4}\.png", name)), True, name)
+    same(await pg.evaluate("document.querySelector('.output-img').naturalWidth"), 320, "the picture on screen")
+    same("seed" in await pg.text_content(".output-meta"), True, "the settings line")
+    same(await pg.is_hidden(".output-warn"), True, "no warning")
+    await pg.reload()
+    await loaded(pg)
+    same(await pg.text_content("#gallery-count"), "1 item · 1 KB", "count")
+    await open_gallery(pg)
+    await pg.wait_for_function("document.querySelector('.gthumb')?.naturalWidth > 0")
+    if place == "folder":
+        same(await pg.text_content("#gallery-place"), "Pictures/Iguana Studio", "place")
+    # Another browser profile, and the server, have none of it.
+    other = await ctx.browser.new_context()
+    two = await page(other, url)
+    same(await two.text_content("#gallery-count"), "0 items", "the other profile")
+    await other.close()
+
+
+@check()
+async def page_gets_a_job_its_tab_left(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await generate(pg, "HOLD left-behind", "#job-cancel:not([hidden])")
+    job, = await pending(pg)
+    await pg.close(run_before_unload=False)
+    pg = await page(ctx, url)
+    await pg.wait_for_selector("#job-cancel:not([hidden])", timeout=20_000)        # followed again
+    await pg.goto("about:blank")
+    Comfy.released.add("left-behind")
+    for _ in range(100):
+        if (server.dir / "app/data/held" / job / "job.json").exists():
+            break
+        await asyncio.sleep(0.1)
+    await pg.goto(url + "/iguana/")                                                # finished meanwhile
+    await loaded(pg)
+    await pg.wait_for_selector(".output-card", timeout=20_000)
+    await saved(pg, 1)
+    same(job in server.held(), False, "still held")
+
+
+@check()
+async def page_says_when_the_browser_is_full(ctx, url, server, place):
+    pg = await page(ctx, url)
+    cdp = await ctx.new_cdp_session(pg)
+    await cdp.send("Storage.overrideQuotaForOrigin", {"origin": url, "quotaSize": 1})
+    await generate(pg, "too much", ".output-warn:not([hidden])")
+    text = await pg.text_content(".output-warn")
+    same("This browser is out of space, so text2img-" in text and "Download it now" in text, True, text)
+    job, = await pending(pg)
+    same(job in server.held(), True, "still held")
+    async with pg.expect_download() as d:
+        await pg.click(".output-warn a")
+    same((await (await d.value).path()).stat().st_size > 0, True, "download")
+    await pg.click(".output-card .item-menu-btn", force=True)
+    async with pg.expect_download():
+        await pg.click("#item-menu [data-act=download]")
+    await cdp.send("Storage.overrideQuotaForOrigin", {"origin": url})               # room again
+    await pg.evaluate("S.savePrompt({name: 'x', fields: {}})")                      # any change will do
+    await saved(pg, 1)
+    await pg.wait_for_selector(".output-warn", state="hidden")
+    same(job in server.held(), False, "still held after saving")
+    same(await pg.locator(".output-card").count(), 1, "cards")
+
+
+@check()
+async def page_says_when_the_folder_cannot_be_written(ctx, url, server, place):
+    pg = await page(ctx, url, place="folder")
+    await pg.evaluate("""() => { window.real = FileSystemFileHandle.prototype.createWritable;
+        FileSystemFileHandle.prototype.createWritable = async () => { throw new DOMException('disk full', 'QuotaExceededError'); }; }""")
+    await generate(pg, "no room", ".output-warn:not([hidden])")
+    text = await pg.text_content(".output-warn")
+    same("The drive your folder is on is out of space" in text, True, text)
+    job, = await pending(pg)
+    same(job in server.held(), True, "still held")
+    await pg.evaluate("() => { FileSystemFileHandle.prototype.createWritable = window.real; }")
+    await pg.reload()                                                              # as the message says
+    await loaded(pg)
+    await saved(pg, 1)
+    same(job in server.held(), False, "still held after saving")
+
+
+@check()
+async def page_can_discard_what_was_not_saved(ctx, url, server, place):
+    pg = await page(ctx, url)
+    cdp = await ctx.new_cdp_session(pg)
+    await cdp.send("Storage.overrideQuotaForOrigin", {"origin": url, "quotaSize": 1})
+    await generate(pg, "unwanted", ".output-warn:not([hidden])")
+    job, = await pending(pg)
+    await pg.click(".output-card .item-menu-btn", force=True)
+    await pg.click("#item-menu [data-act=delete]")
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.wait_for_selector(".output-card", state="detached")
+    await saved(pg, 0)
+    same(job in server.held(), False, "still held")
+
+
+@check()
+async def page_waits_for_the_folder(ctx, url, server, place):
+    pg = await page(ctx, url, place="folder")
+    await generate(pg, "first")
+    await saved(pg, 1)
+    await pg.close()
+    pg = await page(ctx, url, """window.perm = 'prompt'; FileSystemHandle.prototype.queryPermission = async () => perm;
+        FileSystemHandle.prototype.requestPermission = async () => perm = navigator.userActivation.isActive ? 'granted' : 'denied';""")
+    same("needs permission to use its folder" in await pg.text_content("#store-notice"), True, "notice")
+    await generate(pg, "second", ".output-warn:not([hidden])")
+    same("is not saved yet" in await pg.text_content(".output-warn"), True, "warning")
+    job, = await pending(pg)
+    same(job in server.held(), True, "held")
+    await pg.click("#gallery-place-btn")
+    await saved(pg, 2)
+    same((await pg.is_hidden("#store-notice"), await pg.is_hidden(".output-warn")), (True, True), "notices gone")
+
+
+@check()
+async def page_explains_a_refused_folder(ctx, url, server, place):
+    pg = await page(ctx, url, "window.showDirectoryPicker = async () => { throw new DOMException('x', 'AbortError'); };")
+    await pg.click("#store-notice [data-place=choose]")
+    await pg.wait_for_selector("#store-notice code")
+    text = await pg.text_content("#store-notice")
+    same("No folder was chosen, so your images stay in this browser." in text, True, text)
+    same(await pg.text_content("#store-notice code"),
+         "flatpak override --user --filesystem=xdg-pictures org.chromium.Chromium", "command")
+    await generate(pg, "still kept")
+    await saved(pg, 1)
+    await pg.click("#store-notice [data-place=dismiss]")
+    await pg.reload()
+    await loaded(pg)
+    same((await pg.is_hidden("#store-notice"), await pg.text_content("#gallery-place-btn")), (True, "Choose a folder…"), "asked once")
+
+
+@check()
+async def page_moves_to_a_folder_later(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await pg.click("#store-notice [data-place=dismiss]")
+    await generate(pg, "one")
+    before = await saved(pg, 1)
+    await pg.click("#gallery-place-btn")
+    await until(pg, "async () => await S.state() === 'folder' && !await S.leftInBrowser() && (await S.items()).length === 1")
+    same((await pg.evaluate("names()"), (await pg.evaluate("n => S.meta(n)", before[0]))["task"]), (before, "text2img"), "moved")
+    await pg.wait_for_function("document.getElementById('gallery-count').textContent.startsWith('1 item ')")
+
+
+@check()
+async def page_makes_no_second_copy(ctx, url, server, place):
+    """The server could not be told that the output was saved: it is collected again."""
+    pg = await page(ctx, url)
+    calls = []
+
+    async def block(route):
+        calls.append(route.request.url)
+        await route.abort()
+    await pg.route(re.compile("collected"), block)
+    await generate(pg, "confirmed later")
+    await until(pg, "async () => (await S.items()).length === 1")
+    await pg.wait_for_timeout(500)
+    same((len(calls) > 0, len(await pending(pg))), (True, 1), "blocked, and still on the list")
+    await pg.unroute(re.compile("collected"))
+    await pg.reload()
+    await loaded(pg)
+    await saved(pg, 1)
+
+
+@check()
+async def page_fetches_a_cut_off_file_again(ctx, url, server, place):
+    pg = await page(ctx, url)
+    tries = []
+
+    async def cut(route):
+        tries.append(1)
+        if len(tries) == 1:
+            r = await route.fetch()
+            return await route.fulfill(status=200, body=(await r.body())[:40], content_type="image/png")
+        await route.continue_()
+    await pg.route("**/held/**", cut)
+    await generate(pg, "cut off")
+    await saved(pg, 1)
+    same((len(tries), await pg.evaluate("document.querySelector('.output-img').naturalWidth")), (2, 320), "tries, picture")
+
+
+@check()
+async def page_two_tabs_make_one(ctx, url, server, place):
+    pg, two = await page(ctx, url), await page(ctx, url)
+    await generate(pg, "HOLD two-tabs", "#job-cancel:not([hidden])")
+    await two.wait_for_timeout(500)
+    same(await two.is_enabled("#top-gen-btn"), True, "the other tab is free")
+    await two.reload()                                                             # and leaves it alone
+    await loaded(two)
+    Comfy.released.add("two-tabs")
+    await pg.wait_for_selector(".output-card", timeout=20_000)
+    await saved(two, 1)
+    await two.wait_for_function("document.getElementById('gallery-count').textContent.startsWith('1 item ')")
+
+
+@check(both=True)
+async def page_actions_work(ctx, url, server, place):
+    pg = await page(ctx, url, place=place)
+    await generate(pg, "one cube")
+    await pg.wait_for_function("document.querySelectorAll('.output-card').length === 1")
+    await pg.fill("#f-extra", "two cubes")
+    await pg.click("#top-gen-btn")
+    names = await saved(pg, 2)
+    await open_gallery(pg)
+    await pg.click(".gallery-item >> nth=0 >> .gthumb")
+    await pg.wait_for_function("document.getElementById('iv-dims').textContent === '320 × 200'")
+    same((await pg.text_content("#iv-name"), await pg.text_content("#iv-count")), (names[0], "1 / 2"), "viewer")
+    await pg.wait_for_function("document.getElementById('iv-info').textContent.includes('seed')")
+    async with pg.expect_download() as d:
+        await pg.click("#iv-bar-x, #iv [data-act=download]")
+    same((await d.value).suggested_filename, names[0], "download name")
+    async with ctx.expect_page() as tab_:
+        await pg.click("#iv [data-act=tab]")
+    t = await tab_.value
+    await t.wait_for_load_state()
+    same(await t.evaluate("document.images[0]?.naturalWidth"), 320, "in its own tab")
+    await t.close()
+    await pg.keyboard.press("ArrowRight")
+    await pg.wait_for_function(f"document.getElementById('iv-name').textContent === '{names[1]}'")
+    await pg.click("#iv [data-act=reuse]")                                          # the first prompt
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.wait_for_function("document.getElementById('f-extra').value === 'one cube'")
+    # Refine from the gallery sends the stored file itself.
+    await open_gallery(pg)
+    await pg.hover(".gallery-item >> nth=1")
+    await pg.click(".gallery-item >> nth=1 >> .item-menu-btn")
+    await pg.click("#item-menu [data-act=refine]")
+    await pg.wait_for_selector("#refine-thumb:not(.hidden)")
+    await pg.fill("#f-extra", "refined")
+    sent = len(Comfy.uploads)
+    await pg.click("#top-gen-btn")
+    await saved(pg, 3)
+    original = bytes(await pg.evaluate(f"async () => Array.from(new Uint8Array(await (await S.blob('{names[1]}')).arrayBuffer()))"))
+    same(any(original in u for u in Comfy.uploads[sent:]), True, "what ComfyUI was sent")
+    # Delete, from the gallery; its result card goes too.
+    await open_gallery(pg)
+    await pg.hover(".gallery-item >> nth=2")
+    await pg.click(".gallery-item >> nth=2 >> .item-menu-btn")
+    await pg.click("#item-menu [data-act=delete]")
+    dialog = await pg.text_content(".wapyt-msg-overlay")
+    same(("your folder" if place == "folder" else "this browser") in dialog, True, dialog)
+    await pg.click(".wapyt-msg-btn-primary")
+    same(names[1] in await saved(pg, 2), False, "deleted")
+    same(await pg.locator(f".output-card[data-file='{names[1]}']").count(), 0, "its card")
+
+
+@check(both=True)
+async def page_keeps_saved_prompts(ctx, url, server, place):
+    pg = await page(ctx, url, place=place)
+
+    async def save(text: str, name: str = "") -> None:
+        await pg.fill("#f-extra", text)
+        await pg.click("#sp-save")
+        await pg.wait_for_selector(".wapyt-msg-overlay input")
+        if name:
+            await pg.fill(".wapyt-msg-overlay input", name)
+        await pg.click(".wapyt-msg-btn-primary")
+    listed = "[...document.querySelectorAll('#saved-prompts option')].slice(1).map(o => o.value)"
+    await save("a castle, at dusk")                                                # named after its text
+    await pg.wait_for_function("document.getElementById('saved-prompts').value === 'a castle'")
+    await save("a harbour", "sea \"view\" <b>")
+    await pg.wait_for_function("document.getElementById('saved-prompts').options.length === 3")
+    await pg.reload()
+    await loaded(pg)
+    same(await pg.evaluate(listed), ["sea \"view\" <b>", "a castle"], "after a reload, last saved first")
+    await pg.select_option("#saved-prompts", "a castle")                           # over another prompt: asks
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.wait_for_function("document.getElementById('f-extra').value === 'a castle, at dusk'")
+    # Overwriting the picked one asks nothing; a store change elsewhere keeps the pick.
+    await save("a castle at noon")
+    await until(pg, "async () => (await S.prompts())[0].fields['f-extra'] === 'a castle at noon'")
+    two = await page(ctx, url) if place == "browser" else None
+    if two:
+        same(await two.evaluate(listed), ["a castle", "sea \"view\" <b>"], "another tab")
+        await two.evaluate("S.removePrompt('sea \"view\" <b>')")
+    else:
+        await pg.evaluate("S.removePrompt('sea \"view\" <b>')")
+    await pg.wait_for_function("document.getElementById('saved-prompts').options.length === 2")
+    same(await pg.input_value("#saved-prompts"), "a castle", "still picked")
+    await save("x" * 4001)
+    await pg.wait_for_function("document.body.textContent.includes('too long to save')")
+    await pg.click("#sp-del")
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.wait_for_function("document.getElementById('saved-prompts').options.length === 1")
+    same((await pg.evaluate("S.prompts()"), await pg.input_value("#f-extra")), ([], "x" * 4001), "deleted; the text stays")
+    other = await ctx.browser.new_context()
+    fresh = await page(other, url)
+    same(await fresh.evaluate(listed), [], "another profile")
+    await other.close()
+
+
+async def everything(pg) -> dict:
+    """All there is in the store, bytes included."""
+    if not await pg.evaluate("window.isSecureContext"):      # no crypto.subtle
+        return {"items": await pg.evaluate("S.items()")}
+    return await pg.evaluate("""async () => { const out = {prompts: await S.prompts(), items: []};
+        for (const i of await S.items()) { const h = await crypto.subtle.digest('SHA-256', await (await S.blob(i.name)).arrayBuffer());
+          out.items.push({...i, meta: await S.meta(i.name), sha: Array.from(new Uint8Array(h)).join()}); }
+        return out; }""")
+
+
+async def exported(pg, parts: int = 1) -> list[Path]:
+    files = []
+    pg.on("download", files.append)
+    await pg.click("#gallery-export")
+    for _ in range(200):
+        if len(files) == parts:
+            break
+        await asyncio.sleep(0.05)
+    same(len(files), parts, "exported files")
+    pg.remove_listener("download", files.append)
+    out = []
+    for d in files:
+        same(bool(re.fullmatch(rf"iguana-studio-\d{{8}}-\dof{parts}\.zip", d.suggested_filename)), True, d.suggested_filename)
+        out.append(Path(await d.path()))
+    return out
+
+
+async def toast_says(pg, text: str) -> None:
+    await pg.wait_for_function("t => document.body.textContent.includes(t)", arg=text, timeout=15_000)
+
+
+async def give(pg, *files) -> None:
+    await pg.set_input_files("#import-input", [
+        {"name": f"{i}.zip", "mimeType": "application/zip", "buffer": f if isinstance(f, bytes) else f.read_bytes()}
+        for i, f in enumerate(files)])
+
+
+@check()
+async def page_exports_and_imports(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await generate(pg, "exported")
+    await saved(pg, 1)
+    await pg.evaluate("""async () => { for (let i = 0; i < 3; i++)
+        await S.add({name: `ü ${i}.png`, created: 1.7e9 + i}, new Blob([crypto.getRandomValues(new Uint8Array(5000))]));
+        await S.savePrompt({name: 'kept', fields: {'f-extra': 'a "quoted" prompt'}}); }""")
+    before = await everything(pg)
+    one, = await exported(pg)
+    with zipfile.ZipFile(one) as z:
+        same(z.testzip(), None, "checksums")
+        same(sorted(z.namelist()), sorted(["iguana.json"] + ["media/" + i["name"] for i in before["items"]]), "names")
+        same({i.compress_type for i in z.infolist()}, {zipfile.ZIP_STORED}, "not compressed")
+    # In a cleared browser: the same items, settings, dates and bytes.
+    other = await ctx.browser.new_context()
+    two = await page(other, url)
+    await give(two, one)
+    await toast_says(two, "Added 4 items and 1 prompt.")
+    same(await everything(two), before, "after the import")
+    await give(two, one)
+    await toast_says(two, "Added 0 items. 4 were already here.")
+    same(await everything(two), before, "after importing twice")
+    # Nothing is added from a file that is not whole, or is not ours.
+    await two.evaluate("async () => { for (const i of await S.items()) await S.remove(i.name); await S.removePrompt('kept'); }")
+    data = one.read_bytes()
+    flipped = bytearray(data)
+    flipped[data.index(b"\x89PNG") + 20] ^= 1
+    stranger = Path(server.dir) / "stranger.zip"
+    with zipfile.ZipFile(stranger, "w") as z:
+        z.writestr("media/a.png", b"x")
+    for what, why in ((bytes(flipped), "damaged"), (data[:-300], "damaged"), (data[300:], "damaged"), (b"hello", "not a zip"),
+                      (b"", "not a zip"), (stranger, "not an Iguana Studio export")):
+        await two.evaluate("document.querySelectorAll('.wapyt-toast').forEach(e => e.remove())")
+        await give(two, what)
+        await toast_says(two, "was not imported")
+        await toast_says(two, why)
+        same(await everything(two), {"items": [], "prompts": []}, f"after a bad file ({why})")
+    # A zip that was unpacked and packed again, compressed, is still an export.
+    again = Path(server.dir) / "again.zip"
+    with zipfile.ZipFile(one) as a, zipfile.ZipFile(again, "w", zipfile.ZIP_DEFLATED) as b:
+        for n in a.namelist():
+            b.writestr(n, a.read(n))
+    await give(two, again)
+    await until(two, "async () => (await S.items()).length === 4 && (await S.prompts()).length === 1")
+    same(await everything(two), before, "after importing a repacked one")
+    await other.close()
+
+
+@check()
+async def page_exports_in_parts(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await pg.evaluate("""async () => { iguanaZip.part = 10000; for (let i = 0; i < 5; i++)
+        await S.add({name: `${i}.png`, created: 1.7e9 + i}, new Blob([crypto.getRandomValues(new Uint8Array(4000))])); }""")
+    before = await everything(pg)
+    parts = await exported(pg, 3)
+    other = await ctx.browser.new_context()
+    two = await page(other, url, place="folder")                                   # a folder takes them as well
+    await give(two, parts[1])
+    await until(two, "async () => (await S.items()).length === 2")                 # each one by itself
+    await toast_says(two, "Added 2 items.")
+    await give(two, *parts)
+    await toast_says(two, "Added 3 items. 2 were already here.")
+    same(await everything(two), before, "all parts")
+    same(await two.is_hidden("#gallery-export"), True, "a folder has no Export")
+    await other.close()
+
+
+@check(both=True)
+async def page_copies_the_old_gallery(ctx, url, server, place):
+    was = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in server.old.rglob("*") if p.is_file()}
+    pg = await page(ctx, url, place=place, legacy=True)
+    if place == "browser":
+        await pg.click("#store-notice [data-place=dismiss]")
+    where = "your folder" if place == "folder" else "this browser"
+    text = f"3 images are in the old gallery on the server, and 1 saved prompt. Copy them to {where}?"
+    await pg.wait_for_function("t => document.getElementById('store-notice').textContent.includes(t)", arg=text)
+    await pg.click("#store-notice [data-move=later]")
+    await pg.reload()
+    await loaded(pg)
+    await pg.wait_for_selector("#gallery-copy:not([hidden])")
+    same(await pg.is_hidden("#store-notice"), True, "asked once")
+    # One of the three can't be fetched at first.
+    await pg.route("**/outputs/old_2.png", lambda r: r.abort())
+    await pg.click("#gallery-copy")
+    await until(pg, "async () => (await S.items()).length === 2 && (await S.prompts()).length === 1")
+    await toast_says(pg, "1 item could not be copied")
+    await pg.unroute("**/outputs/old_2.png")
+    await pg.wait_for_selector("#gallery-copy:not([hidden])")
+    await pg.click("#gallery-copy")
+    await until(pg, "async () => (await S.items()).length === 3")
+    await pg.wait_for_selector("#gallery-copy", state="hidden")
+    all_ = await everything(pg)
+    one = next(i for i in all_["items"] if i["name"] == "old_1.png")
+    same((one["meta"]["settings"]["seed"], one["created"], one["size"]), (7, 1_700_000_000.5, len(was["old_1.png"][0])), "record")
+    same(all_["prompts"], [{"name": "old prompt", "fields": {"f-extra": "from the server"}, "saved": 1_700_000_000}], "prompt")
+    # Deleted here is not offered again, and the server's files are as they were.
+    await pg.evaluate("S.remove('old_1.png')")
+    await pg.reload()
+    await loaded(pg)
+    await pg.wait_for_timeout(300)
+    same(await pg.is_hidden("#gallery-copy"), True, "nothing left to copy")
+    same({p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in server.old.rglob("*") if p.is_file()}, was, "the old folder")
+
+
+@check()
+async def page_plays_a_video(ctx, url, server, place):
+    if not Comfy.video:
+        print("    no ffmpeg here: the video check was skipped")
+        return
+    pg = await page(ctx, url)
+    await pg.click('.mode-tab[data-mode="animate"]')
+    await pg.set_input_files("#animate-upload-input", {"name": "s.png", "mimeType": "image/png", "buffer": png(64, 64, b"abc")})
+    await pg.fill("#v-motion", "she waves")
+    await pg.click("#top-gen-btn")
+    await pg.wait_for_function("document.querySelector('.output-card video')?.videoWidth === 160", timeout=20_000)
+    name, = await saved(pg, 1)
+    same(name.startswith("img2vid-") and name.endswith(".mp4"), True, name)
+    await open_gallery(pg)
+    await pg.wait_for_function("document.querySelector('video.gthumb')?.videoWidth === 160")
+    await pg.click("video.gthumb")
+    await pg.wait_for_function("document.getElementById('iv-dims').textContent === '160 × 96'")
+
+
+@check()
+async def page_without_storage_still_shows_results(ctx, url, server, place):
+    pg = await page(ctx, url, "IDBFactory.prototype.open = () => { throw new DOMException('no', 'SecurityError'); };")
+    same("keeps no data for this page" in await pg.text_content("#store-notice"), True, "notice")
+    await generate(pg, "shown anyway", ".output-warn:not([hidden])")
+    same(await pg.evaluate("document.querySelector('.output-img').naturalWidth"), 320, "the picture")
+
+
+@check()
+async def page_works_over_plain_http(ctx, url, server, place):
+    """As another device on the network opens it: no folders, no locks, no lasting storage."""
+    lan = url.replace("localhost", "lan.test").replace("127.0.0.1", "lan.test")
+    pg = await page(ctx, lan)
+    same(await pg.evaluate("window.isSecureContext"), False, "plain http")
+    same((await pg.is_hidden("#store-notice"), await pg.is_hidden("#gallery-place-btn")), (True, True), "no folder is offered")
+    await generate(pg, "from the tablet")
+    await saved(pg, 1)
+    before = await everything(pg)
+    one, = await exported(pg)
+    await toast_says(pg, "Exported to your downloads.")                            # one thing at a time
+    await pg.evaluate("async () => { for (const i of await S.items()) await S.remove(i.name); }")
+    await give(pg, one)
+    await toast_says(pg, "Added 1 item.")
+    await until(pg, "async () => (await S.items()).length === 1")
+    same(await pg.evaluate("names()"), [i["name"] for i in before["items"]], "exported and imported")
+
+
+@check()
+async def page_scrolls_a_big_gallery(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await pg.evaluate("""async () => { const d = await new Promise(ok => { const r = indexedDB.open('iguana_studio'); r.onsuccess = () => ok(r.result); });
+        const c = new OffscreenCanvas(600, 400), g = c.getContext('2d'); g.fillStyle = 'teal'; g.fillRect(0, 0, 600, 400); const b = await c.convertToBlob();
+        await new Promise(ok => { const t = d.transaction(['items', 'blobs'], 'readwrite'); t.oncomplete = ok;
+          for (let i = 0; i < 1000; i++) { t.objectStore('items').add({name: `n${i}.png`, type: 'image/png', size: b.size, created: i}); t.objectStore('blobs').put(b, `n${i}.png`); } }); }""")
+    await open_gallery(pg)
+    drawn = """() => { const g = document.getElementById('gallery-grid').getBoundingClientRect();
+        const v = [...document.querySelectorAll('.gthumb')].filter(e => { const r = e.getBoundingClientRect(); return r.bottom > g.top && r.top < g.bottom; });
+        return v.length >= 12 && v.every(e => e.naturalWidth === 420); }"""
+    await pg.wait_for_function(drawn, timeout=10_000)
+    for to in (0.3, 0.9, 0.5):
+        t0 = time.time()
+        await pg.evaluate("f => { const g = document.getElementById('gallery-grid'); g.scrollTop = g.scrollHeight * f; }", to)
+        await pg.wait_for_function(drawn, timeout=10_000)
+        if time.time() - t0 > 3:
+            raise AssertionError(f"tiles took {time.time() - t0:.1f}s")
+    same(await pg.evaluate("document.querySelectorAll('.gallery-item').length < 200"), True, "only the rows in view")
+
+
+# ── running them ─────────────────────────────────────────────────────────────
+
+async def main(wanted: list[str]) -> int:
+    server, failed = Server(), []
+    try:
+        async with async_playwright() as p:
+            b = await p.chromium.launch(executable_path=CHROME, args=["--host-resolver-rules=MAP lan.test 127.0.0.1"])
+            at_once = asyncio.Semaphore(4)
+
+            async def run(name, fn, place):
+                async with at_once:
+                    ctx, errors = await b.new_context(), []
+                    ctx.on("weberror", lambda e: errors.append(str(e.error)))
+                    try:
+                        async with asyncio.timeout(60):
+                            if name.startswith("page_"):
+                                await fn(ctx, server.url, server, place)
+                                same(errors, [], "page errors")
+                                print(f"  ok    {name}")
+                                return
+                            pg = await tab(ctx, server.url)
+                            await pg.evaluate("window.fetchBlob = u => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = u; }); 0")
+                            if place == "folder":
+                                same(await pg.evaluate("S.chooseFolder()"), True, "choosing the folder")
+                            await fn(ctx, server.url, pg, place)
+                            same(errors, [], "page errors")
+                        print(f"  ok    {name}")
+                    except Exception as e:  # noqa: BLE001
+                        failed.append(name)
+                        print(f"  FAIL  {name}: {type(e).__name__}: {str(e)[:900]}")
+                    finally:
+                        await ctx.close()
+
+            if not server.has_page:
+                failed.append("page_*")
+                print("  FAIL  page_*: no wapyt wheel in appcode/ and no WAPYT_WHEEL")
+            await asyncio.gather(*(run(n, *c) for n, c in CHECKS.items()
+                                   if (not wanted or any(w in n for w in wanted))
+                                   and (server.has_page or not n.startswith("page_"))))
+            await b.close()
+    finally:
+        server.close()
+    print(f"{'FAIL' if failed else 'PASS'}: {len(failed)} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main(sys.argv[1:])))

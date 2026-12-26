@@ -8,6 +8,9 @@ one-segment paths. History: PYTINCTURE_PLAN.md (the classic page was deleted in 
 Plain routes, not BFF, for binary: `POST /upload` stores files into temp/ and hands back
 ids the BFF's generate() takes — photos are megabytes, and the BFF is JSON.
 
+`GET /held/{job}/{name}` is how the page fetches a finished output to save it on the user's
+computer (services/held.py).
+
 Any device on the LAN, no login: Iguana is a local tool for whoever installs it. There is
 still a Host check: without one, any web page the user visits could DNS-rebind its own name
 to this machine and drive the GUI from their browser (run jobs, read or delete outputs).
@@ -16,6 +19,7 @@ run-podman.sh fills with this machine's names and LAN addresses; anything else g
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import sys
@@ -31,12 +35,15 @@ sys.path.insert(0, str(BASE_DIR))
 
 
 from fastapi import File, HTTPException, UploadFile  # noqa: E402
+from fastapi.responses import FileResponse  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pytincture import PytinctureConfig, create_app  # noqa: E402
 
 import server as classic  # noqa: E402  (server-side functions + /outputs and /debug routes)
+from services import held, jobs  # noqa: E402
 
+log = logging.getLogger("iguana")
 APPLICATION = "iguana"
 HOST = os.environ.get("IGUANA_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "7862"))
@@ -53,29 +60,6 @@ def upload_path(upload_id: str) -> Path | None:
         return None
     p = TEMP_DIR / upload_id
     return p if p.is_file() else None
-
-
-def upload_from_output(name: str) -> str | None:
-    """Copy the gallery's <name> into temp/ as an upload id, or None if it isn't a usable image.
-
-    "Send to Refine/Edit/Animate" from the gallery uses this, so a job never reads
-    the gallery directly: jobs DELETE their source when they finish, and that must be a copy.
-    The name is reduced to a basename and must be an image already in the gallery.
-    """
-    import shutil
-
-    import userdata
-
-    if not name or name != Path(name).name:
-        return None
-    src = userdata.gallery_dir() / name
-    suffix = src.suffix.lower()
-    if suffix not in (".png", ".jpg", ".jpeg", ".webp") or not src.is_file():
-        return None
-    _sweep_uploads()
-    upload_id = f"up-{uuid.uuid4().hex}{suffix}"
-    shutil.copyfile(src, TEMP_DIR / upload_id)
-    return upload_id
 
 
 def _sweep_uploads() -> None:
@@ -98,6 +82,63 @@ def allowed_hosts() -> tuple[str, ...]:
     return tuple(dict.fromkeys((*LOOPBACK_HOSTS, *(h for h in extra if h and "*" not in h))))
 
 
+CSP = "content-security-policy"
+
+
+def allow_blobs(policy: str) -> str | None:
+    """pytincture's policy, plus `blob:` for images and media: the page shows pictures and
+    videos out of the browser's own storage. None if the policy isn't the shape this expects."""
+    parts = [p.strip() for p in policy.split(";") if p.strip()]
+    at = [i for i, p in enumerate(parts) if p.split()[0] == "img-src"]
+    if len(at) != 1 or any(p.split()[0] == "media-src" for p in parts):
+        return None
+    if "blob:" not in parts[at[0]].split():
+        parts[at[0]] += " blob:"
+    parts.insert(at[0] + 1, "media-src 'self' blob:")
+    return "; ".join(parts)
+
+
+class BlobPolicy:
+    """Applies allow_blobs to every response. pytincture 1.0.0 has no setting for it. Wrapped
+    around the app rather than added to it, so it sees the header pytincture sets."""
+
+    def __init__(self, app):
+        self.app, self.warned = app, False
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def send_on(message):
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [self._header(k, v) for k, v in message["headers"]]}
+            await send(message)
+
+        await self.app(scope, receive, send_on)
+
+    def _header(self, key: bytes, value: bytes):
+        if key.lower() != CSP.encode():
+            return key, value
+        new = allow_blobs(value.decode("latin-1"))
+        if new is None:
+            if not self.warned:
+                self.warned = True
+                log.warning("pytincture's security policy has changed shape: images and videos in "
+                            "the browser's storage will not show. See service.allow_blobs.")
+            return key, value
+        return key, new.encode("latin-1")
+
+
+class Fresh(StaticFiles):
+    """Static files the browser checks on every load (a 304 when nothing changed): an old
+    store.js under a new page would be hard to tell from a bug."""
+
+    def file_response(self, *args, **kwargs):
+        resp = super().file_response(*args, **kwargs)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 def build_app():
     app = create_app(PytinctureConfig(
         modules_path=str(APPCODE),
@@ -111,8 +152,8 @@ def build_app():
         max_request_body_bytes=48 * 1024 * 1024,
     ))
 
-    # The page's stylesheet.
-    app.mount("/istatic", StaticFiles(directory=str(APPCODE / "static")), name="istatic")
+    # The page's stylesheet and the store's JavaScript.
+    app.mount("/istatic", Fresh(directory=str(APPCODE / "static")), name="istatic")
 
     extra = []
 
@@ -141,6 +182,13 @@ def build_app():
             ids.append(upload_id)
         return {"ids": ids}
 
+    async def held_file(job_id: str, name: str):
+        found = held.file(job_id, name)
+        if found is None:
+            raise HTTPException(status_code=404, detail="Not held here (saved already, or expired)")
+        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "no-store"})
+
+    extra.append(APIRoute("/held/{job_id}/{name}", held_file, methods=["GET"]))
     extra.append(APIRoute("/api/health", health, methods=["GET"]))
     extra.append(APIRoute("/upload", upload, methods=["POST"]))
 
@@ -152,17 +200,12 @@ def build_app():
     return app
 
 
-app = build_app()
-
-# Fill in any missing gallery thumbnails once, in the background (server.warm_thumbs).
-import threading  # noqa: E402
-
-threading.Thread(target=classic.warm_thumbs, name="warm-thumbs", daemon=True).start()
-
+app = BlobPolicy(build_app())
 
 if __name__ == "__main__":
     import uvicorn
 
     TEMP_DIR.mkdir(exist_ok=True)
+    held.start_sweeper(on_expired=jobs.forget)
     print(f"\n  Iguana Studio → http://localhost:{PORT}/\n")
     uvicorn.run(app, host=HOST, port=PORT)

@@ -26,6 +26,9 @@ IGUANA_URL=http://127.0.0.1:7872 CHROME=<path to chrome> \
 
 - `test_prompt.py` checks the prompt composer against 200 golden outputs (`prompt_golden.json`).
 - `test_zimage.py`, `test_flux2.py` and `test_pulid.py` check their graphs.
+- `test_held.py` and `test_leftovers.py` check that outputs are held for their browser and that ComfyUI keeps none.
+- `browser.py` runs the storage code and the whole page in a real browser, with a stand-in for ComfyUI: run it
+  after any change to saving, the gallery or the folder. Its first lines say how.
 - `smoke.py` opens every mode in a browser, drives the viewer, and fails on any console error.
 
 ## The CLI

@@ -30,7 +30,11 @@ Any result can be sent straight into Refine, Edit or Animate.
 The sidebar is prompt-first: you write the subject, and the dropdowns (art style, setting,
 lighting, camera, clothing, pose, focus, expression, eye colour) only *add* to it. All are off by
 default, so a fresh session generates exactly what you typed, and the composed prompt is shown
-live. Prompts can be saved and reused; your settings are remembered in the browser.
+live. Prompts can be saved and reused.
+
+**What you make stays on your own computer.** Images, videos, their settings and your saved prompts
+are kept where your browser runs: in `Pictures/Iguana Studio`, a folder you choose in Chrome, Edge or
+Brave, or in the browser's own storage. The server only makes them.
 
 ## Requirements
 
@@ -71,16 +75,19 @@ cd comfyui-auto
 podman logs -f iguana
 ```
 
-The container joins the `ai-net` network and reaches ComfyUI at `comfyui:8188`. Generated files
-go to `~/jotunheimPress/iguana_studio/gallery/`, the folder every JotunheimPress app keeps your
-files in (`JOTUNHEIM_USER_ROOT` moves it; the stack sets it). Saved prompts go to
-`comfyui-auto/data/`. Neither is in git, and removing the app keeps your gallery. Images from
-an older version, in `comfyui-auto/outputs/`, move to the gallery the next time it starts.
+The container joins the `ai-net` network and reaches ComfyUI at `comfyui:8188`. A finished
+image or video waits in `comfyui-auto/data/held/` until your browser has saved it, 24 hours at most.
+
+**Coming from an older version?** Its gallery was on the server, in
+`~/jotunheimPress/iguana_studio/gallery/`. Each browser is offered a copy of it, and of the prompts saved
+there. The files on the server stay where they are.
 
 ### On your network
 
 **Iguana Studio has no login.** The container is published on all interfaces, so any device on
-your network can open `http://<this-machine>.local:7862` and generate, view and delete images.
+your network can open `http://<this-machine>.local:7862` and generate. Each browser has its own
+gallery and sees nobody else's, except the old server gallery, which anyone who can open the page can
+copy. Choosing a folder needs `https://` or `localhost`.
 It only answers to this machine's own names and addresses, which stops other web pages from
 reaching it through your browser. `run-podman.sh` works those out at start, and
 `IGUANA_ALLOWED_HOSTS=a,b` adds more. If your network isn't trusted, block port 7862 there.
@@ -93,12 +100,13 @@ reaching it through your browser. `run-podman.sh` works those out at start, and
 | `COMFY_PORT` | `8188` | ComfyUI's port |
 | `PORT` | `7862` | The port the GUI listens on |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Extra host names the GUI answers to |
-| `JOTUNHEIM_USER_ROOT` | `~/jotunheimPress` | Where your files go; the gallery is `iguana_studio/gallery/` in it |
+| `JOTUNHEIM_USER_ROOT` | `~/jotunheimPress` | Where the command line saves, and where the old server gallery is: `iguana_studio/gallery/` in it |
+| `COMFYUI_STATE` | `../../ComfyUI` | ComfyUI's folder. Its `output/iguana` is mounted so that ComfyUI's copy of a video can be deleted |
 
 ## CLI
 
 `run.py` is a thinner alternative for scripts: `text2img`, `img2img` and `video`, without Person
-mode or the GUI's per-model tuning.
+mode or the GUI's per-model tuning. It saves on the server, in `~/jotunheimPress/iguana_studio/gallery/`.
 
 ```bash
 python run.py text2img "a cat on a windowsill, 35mm film photography"
@@ -118,8 +126,8 @@ prompt composer, per-workflow tests and a Playwright smoke test of every mode).
 - **VRAM is shared.** Flux Kontext, PuLID and WAN each want most of a 12 GB card. Stop the text
   model first (`stack down koboldcpp`) if a job runs out of memory. The top bar shows the
   card's free memory, and **Free memory** unloads ComfyUI's models.
-- **Jobs live in memory.** Restarting the container loses running and finished jobs (not their
-  files).
+- **Jobs live in memory.** Restarting the container loses running jobs. Finished ones are still
+  collected by the browser that started them.
 - **Pony Diffusion V6 XL ignores plain style words.** Type `score_9, score_8_up`-style tags into
   the prompt instead.
 

@@ -222,7 +222,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   `tests/browser.py` → PASS. On the GPU (FLUX schnell image 12 s,
   Refine 12 s, WAN video 223 s): all three in the browser, and the 480 files in `ComfyUI/input` and `output` unchanged.
 
-### [ ] S-8: The docs say where your work is
+### [x] S-8: The docs say where your work is
 - Files: `README.md`, `CLAUDE.md`, `docs/wiki/` (`getting-started`, `gallery`, `prompts`, `architecture`, `troubleshooting`),
   a note at the top of `USER_DATA_ROOT_PLAN.md` that this replaces its D-1.
 - Values: must state: which browsers can use a folder and how to choose it, the Flatpak fix (D-18) and its undo, per browser and per address
@@ -230,6 +230,9 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
 - Check: no page still says the gallery or prompts are on the server, except the old gallery and the CLI.
 - Needs: S-6, S-7
 - Ticket: #38
+- Done 2026-12-26: README, wiki and `CLAUDE.md` searched for the removed parts: only the old gallery and the CLI are
+  still described as on the server. Added a check of the page over plain `http://`, as other devices open it:
+  `tests/browser.py` → PASS, 0 failed; `pytest tests` → 305 passed.
 
 ### [ ] S-9: Installed on this machine (changes a running service: ask first)
 - Rebuild and restart the `iguana` container. A running job is lost. Undo: tag the current image

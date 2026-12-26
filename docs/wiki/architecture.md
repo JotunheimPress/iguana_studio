@@ -11,7 +11,9 @@ The full notes, with the reasons and measurements behind each choice, are in
 |---|---|---|
 | Iguana Studio | Podman container `iguana` on network `ai-net` | `http://localhost:7862` |
 | ComfyUI | its own container on `ai-net` (AI Ecosystem's) | `comfyui:8188`, by name on `ai-net` |
-| the gallery | bind mount of the user data root (`~/jotunheimPress`) | `/root/jotunheimPress`, `JOTUNHEIM_USER_ROOT`; files in `iguana_studio/gallery/` |
+| the gallery | the user's computer: a folder, or IndexedDB | `window.iguanaStore` in the page |
+| the old gallery | bind mount of the user data root (`~/jotunheimPress`) | `/root/jotunheimPress`, `JOTUNHEIM_USER_ROOT`; files in `iguana_studio/gallery/`, read only |
+| ComfyUI's `output/iguana/` | bind mount | `/comfy-videos`, `IGUANA_COMFY_VIDEOS` |
 | `data/` | bind mount of `comfyui-auto/data/` | `/app/data` |
 
 `comfyui:8188` resolves only on `ai-net`, so joining that network is required.
@@ -24,17 +26,20 @@ root is what makes AI Ecosystem list it as a frontend.
 ```
 comfyui-auto/
 ├── service.py      # the server: the pytincture app, plus plain routes in front of it
-├── server.py       # what the BFFs call: models, gallery, outputs, thumbnails, saved prompts
+├── server.py       # what the BFFs call: models; the old gallery and prompts, read only
 ├── services/
 │   ├── jobs.py     # the job table, one thread per job, parameters, progress and ETA
 │   ├── models.py   # recommended steps, CFG and size per model
-│   ├── meta.py     # each output's saved settings
+│   ├── held.py     # finished outputs, until their browser has them
+│   ├── leftovers.py # deletes ComfyUI's copy of a video
+│   ├── meta.py     # each output's settings record
 │   └── vram.py     # the card's GPU memory, from ComfyUI and the AMD driver
 ├── appcode/        # the page (pytincture's modules_path)
 │   ├── iguana.py   #   the shell: top bar, layout, mode tabs, generate, upload
-│   ├── ui/         #   prompt, modifiers, sidebar, LoRAs, panels, jobs, gallery, viewer
-│   ├── bff/        #   studio.py (models, jobs, the progress stream), prompts.py, gallery.py
-│   └── static/iguana.css
+│   ├── ui/         #   prompt, modifiers, sidebar, LoRAs, panels, jobs, gallery, viewer,
+│   │               #   store (the gallery's storage), place (the folder), transfer (export, import)
+│   ├── bff/        #   studio.py (models, jobs, the progress stream), legacy.py (the old gallery)
+│   └── static/     #   iguana.css; store.js, store-folder.js, zip.js: storage and export
 ├── client.py       # ComfyUI's API: queue, websocket progress, /history, downloads
 ├── workflows/      # one builder per mode and model family (see Workflow graphs)
 ├── run.py          # the CLI
@@ -47,13 +52,13 @@ The page is **Python running in the browser** (Pyodide), served by
 [pytincture](https://pypi.org/project/pytincture/) with the
 [wapyt](https://github.com/WAwesome-AI/wa_pytincture_widgetset) widget set. There is no
 JavaScript build step: `appcode/` is a set of Python modules that pytincture ships to the
-browser, plus one stylesheet.
+browser, plus one stylesheet and three plain JavaScript files for storage, which run outside Pyodide so
+that files never pass through Python.
 
 - **Everything request/response is a BFF call** ("backend for frontend"): Python classes under
   `appcode/bff/` whose methods the page calls as if they were local. `Studio` (models, LoRAs,
-  ComfyUI's status, `generate`, `from_output`, `job`, `cancel`, and `follow`, the progress stream),
-  `Prompts` (`all`, `save`, `delete`) and `Gallery` (`items`, `meta`, `delete`). `/iguana/bff-docs`
-  lists them.
+  ComfyUI's status, `generate`, `job`, `cancel`, `collected`, and `follow`, the progress stream) and
+  `Legacy` (`list`: what the old server gallery has). `/iguana/bff-docs` lists them.
 - **Binary stays plain HTTP**, as routes `service.py` registers in front of pytincture's own:
 
 | Method | Path | Purpose |
@@ -61,8 +66,8 @@ browser, plus one stylesheet.
 | GET | `/` | Redirects to `/iguana/`, the page |
 | GET | `/api/health` | `{"ok": true}`, for the container healthcheck and `stack status` |
 | POST | `/upload` | Source images, one per request, images only, up to 40 MB → ids |
-| GET | `/outputs/{file}` | One generated file |
-| GET | `/thumbs/{file}` | A 280 px WebP gallery thumbnail, made once and cached in `data/thumbs/` |
+| GET | `/held/{job}/{file}` | A finished output, until its browser has saved it |
+| GET | `/outputs/{file}` | One file of the old gallery |
 | GET | `/debug/nodes` | Every node class ComfyUI knows |
 | POST | `/debug/workflow` | Build a graph and return it without queueing it |
 
@@ -79,16 +84,18 @@ browser, plus one stylesheet.
    node's class) and an ETA measured from the steps so far.
 4. The page follows the job over `Studio.follow()`, a stream that sends changes and a heartbeat.
    It ends itself after `IGUANA_STREAM_BUDGET` seconds and the page reconnects, which is how a
-   30-minute video gets past pytincture's 300 s stream limit. The job id is in `sessionStorage`,
-   so a reload reconnects too.
-5. When it finishes, `client.py` downloads the outputs into the gallery folder, thumbnails are made in
-   the background, and uploaded sources are deleted.
-6. Each output's settings are saved beside it, in the gallery folder's `.meta/` (`services/meta.py`):
-   what the server ran with, the seed it picked, and the page's own control values. Reuse
-   settings reads that record and the page puts the values back.
+   30-minute video gets past pytincture's 300 s stream limit. The job id is in `localStorage`
+   (`iguana.jobs`), so a reload, or another tab, picks it up.
+5. When it finishes, `client.py` downloads the outputs into `data/held/<job id>/`, and uploaded
+   sources are deleted. ComfyUI's own copies are in its temp folder (`workflows/scratch.py`); a video's is
+   deleted (`services/leftovers.py`).
+6. The page fetches each file from `/held/`, saves it with its settings record (`services/meta.py`: what the
+   server ran with, the seed it picked, the page's own control values), and only then calls
+   `Studio.collected()`, which deletes the held copy. Anything not collected is deleted after 24 hours.
 
 If the websocket can't be had, or drops, the job falls back to polling ComfyUI's `/history`.
-It is never queued twice. Jobs live in memory only, one thread each, with no queue.
+It is never queued twice. Running jobs live in memory only, one thread each, with no queue; held
+outputs survive a restart.
 
 `Studio.cancel(job_id)` stops a job. `client.cancel` removes it from ComfyUI's queue and
 interrupts it, naming its prompt id in both calls so no other app's job is touched. The job's
@@ -96,13 +103,15 @@ thread stops waiting, downloads nothing, and the job ends with the status `cance
 
 ## Security
 
-- **No login.** The container listens on all interfaces; anyone on the LAN can use it.
+- **No login.** The container listens on all interfaces; anyone on the LAN can use it. A held output can only be
+  fetched with its job id, a random UUID that only the page that started the job knows. The old gallery is
+  open to anyone who can open the page.
 - **Allowed hosts.** It answers only to loopback and the names in `IGUANA_ALLOWED_HOSTS` (set by
   `run-podman.sh` to the machine's names and addresses); anything else gets 400. That blocks DNS
   rebinding, where another web page points its own name at this machine to drive the app from
   your browser.
-- **File names.** Outputs and deletes strip any directory part and accept only media suffixes.
-  Uploads are named by the server (`up-<hex>.<ext>`); BFF calls accept only ids of that shape, and
-  `from_output` only names of images already in the gallery.
+- **File names.** `/outputs/` strips any directory part and serves only media suffixes.
+  Uploads are named by the server (`up-<hex>.<ext>`); BFF calls accept only ids of that shape.
+- **Content policy.** `service.py` adds `blob:` to pytincture's policy for images and media only.
 - **No markup injection.** The gallery's menus are built from escaped `data-` attributes read by
   delegated listeners, never inline handlers.

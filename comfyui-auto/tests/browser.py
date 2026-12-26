@@ -146,7 +146,7 @@ class Server:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         env = {**os.environ, "PORT": str(self.port), "IGUANA_HOST": "127.0.0.1", "COMFY_HOST": "127.0.0.1",
-               "COMFY_PORT": str(self.comfy.server_port), "JOTUNHEIM_USER_ROOT": str(self.dir / "root")}
+               "COMFY_PORT": str(self.comfy.server_port), "IGUANA_ALLOWED_HOSTS": "lan.test", "JOTUNHEIM_USER_ROOT": str(self.dir / "root")}
         self.log = open(self.dir / "log", "w")
         self.proc = subprocess.Popen([sys.executable, "service.py"], cwd=self.dir / "app", env=env,
                                      stdout=self.log, stderr=subprocess.STDOUT)
@@ -803,6 +803,8 @@ async def page_keeps_saved_prompts(ctx, url, server, place):
 
 async def everything(pg) -> dict:
     """All there is in the store, bytes included."""
+    if not await pg.evaluate("window.isSecureContext"):      # no crypto.subtle
+        return {"items": await pg.evaluate("S.items()")}
     return await pg.evaluate("""async () => { const out = {prompts: await S.prompts(), items: []};
         for (const i of await S.items()) { const h = await crypto.subtle.digest('SHA-256', await (await S.blob(i.name)).arrayBuffer());
           out.items.push({...i, meta: await S.meta(i.name), sha: Array.from(new Uint8Array(h)).join()}); }
@@ -969,6 +971,25 @@ async def page_without_storage_still_shows_results(ctx, url, server, place):
 
 
 @check()
+async def page_works_over_plain_http(ctx, url, server, place):
+    """As another device on the network opens it: no folders, no locks, no lasting storage."""
+    lan = url.replace("localhost", "lan.test").replace("127.0.0.1", "lan.test")
+    pg = await page(ctx, lan)
+    same(await pg.evaluate("window.isSecureContext"), False, "plain http")
+    same((await pg.is_hidden("#store-notice"), await pg.is_hidden("#gallery-place-btn")), (True, True), "no folder is offered")
+    await generate(pg, "from the tablet")
+    await saved(pg, 1)
+    before = await everything(pg)
+    one, = await exported(pg)
+    await toast_says(pg, "Exported to your downloads.")                            # one thing at a time
+    await pg.evaluate("async () => { for (const i of await S.items()) await S.remove(i.name); }")
+    await give(pg, one)
+    await toast_says(pg, "Added 1 item.")
+    await until(pg, "async () => (await S.items()).length === 1")
+    same(await pg.evaluate("names()"), [i["name"] for i in before["items"]], "exported and imported")
+
+
+@check()
 async def page_scrolls_a_big_gallery(ctx, url, server, place):
     pg = await page(ctx, url)
     await pg.evaluate("""async () => { const d = await new Promise(ok => { const r = indexedDB.open('iguana_studio'); r.onsuccess = () => ok(r.result); });
@@ -995,7 +1016,7 @@ async def main(wanted: list[str]) -> int:
     server, failed = Server(), []
     try:
         async with async_playwright() as p:
-            b = await p.chromium.launch(executable_path=CHROME)
+            b = await p.chromium.launch(executable_path=CHROME, args=["--host-resolver-rules=MAP lan.test 127.0.0.1"])
             at_once = asyncio.Semaphore(4)
 
             async def run(name, fn, place):

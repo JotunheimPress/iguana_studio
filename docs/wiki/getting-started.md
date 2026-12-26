@@ -50,27 +50,35 @@ choose a checkpoint, type a prompt and press **Generate**: progress shows as a b
 current step and an estimate of the time left, and the result appears under it and in the
 gallery.
 
-What it keeps, and where:
+What you make is kept on the computer your browser runs on, not on the server:
 
 | What | Where |
 |---|---|
-| Generated images and videos | `~/jotunheimPress/iguana_studio/gallery/`, made on the first save |
-| Gallery thumbnails | `comfyui-auto/data/thumbs/` |
-| Saved prompts | `comfyui-auto/data/saved-prompts.json` |
+| Images, videos, their settings, saved prompts | `Pictures/Iguana Studio` if you choose a folder, otherwise the browser's storage |
 | Your current settings | the browser's local storage |
-| Uploaded source images | `comfyui-auto/temp/`, deleted when the job ends |
+| A finished result your browser hasn't saved yet | on the server, `comfyui-auto/data/held/`, 24 hours at most |
+| Uploaded source images | on the server, `comfyui-auto/temp/`, deleted when the job ends |
 
-Your gallery is in `~/jotunheimPress`, the folder every JotunheimPress app keeps your files in,
-so updating or removing the app never touches it. Set `JOTUNHEIM_USER_ROOT` to keep it somewhere
-else; the AI Ecosystem stack sets it for you. `data/` is kept out of git. Images an older version
-left in `comfyui-auto/outputs/` move to the gallery the next time `run-podman.sh` starts it; a
-name already in the gallery is left where it is and named.
+[Where your images are](gallery.md#where-your-images-are) explains the folder, which browsers can use one, and
+backups.
+
+ComfyUI makes the files, so it has a copy for a while. Images and source photos go to its temp folder, which
+it empties whenever it starts or stops. Videos go to `ComfyUI/output/iguana/`, and Iguana Studio deletes each one
+once it has downloaded it. That needs ComfyUI's folder on the same machine (`COMFYUI_STATE`, by default
+`ComfyUI/` in the AI Ecosystem folder); otherwise ComfyUI's copies of videos stay.
+
+`~/jotunheimPress/iguana_studio/gallery/` is where the command line (`run.py`) saves, and where the gallery was in
+older versions: see [The old gallery on the server](gallery.md#the-old-gallery-on-the-server).
 
 ## From other devices
 
 **Iguana Studio has no login.** The container listens on all interfaces, so any device on
-your network can open `http://<the machine's name>.local:7862` and generate, view and delete
-images.
+your network can open `http://<the machine's name>.local:7862` and generate.
+Each browser sees only its own gallery. The old server gallery, if there is one, can be copied by anyone who
+can open the page.
+
+At an address like that, plain `http://`, the gallery is in the browser's storage. Choosing a folder needs
+`https://`, or `http://localhost` on the machine itself.
 
 It answers only to the machine's own names and addresses, which stops other web pages from
 reaching it through your browser. `run-podman.sh` works those out at each start: the short host
@@ -86,6 +94,7 @@ starting. A new LAN address needs a restart. If your network isn't trusted, bloc
 | `COMFY_PORT` | `8188` | ComfyUI's port |
 | `PORT` | `7862` | The port the app listens on |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Extra host names it answers to |
+| `COMFYUI_STATE` | `ComfyUI/` in the AI Ecosystem folder | ComfyUI's folder, for deleting its copies of videos |
 | `IGUANA_STREAM_BUDGET` | `240` | Seconds a progress stream runs before handing over to a new one |
 
 Next: [The five modes](modes.md).

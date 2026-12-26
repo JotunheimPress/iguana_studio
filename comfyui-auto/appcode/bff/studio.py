@@ -144,6 +144,12 @@ class Studio:
 
         return jobs.cancel(str(job_id or ""))
 
+    def collected(self, job_id: str) -> dict:
+        """The page has saved this job's outputs; the server deletes its copies."""
+        from services import jobs
+
+        return jobs.collected(str(job_id or ""))
+
     @bff_stream()
     async def follow(self, job_id: str):
         import asyncio

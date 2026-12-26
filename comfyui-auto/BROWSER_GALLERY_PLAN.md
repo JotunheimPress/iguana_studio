@@ -96,15 +96,16 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   `flatpak override --user --filesystem=xdg-pictures com.brave.Browser`; then every line passed and the browser
   did not ask again. Windows waits until before release (user); S-3 goes ahead without it.
 
-### [ ] S-1: The page may show pictures and videos from browser storage
+### [x] S-1: The page may show pictures and videos from browser storage
 - Files: `service.py`, `tests/test_csp.py` (new).
 - Values: `img-src` gains `blob:`; `media-src 'self' blob:` is added; nothing else in the policy changes.
 - Check: unit tests: the header of `/iguana/` has both and is otherwise pytincture's own; a policy
   without the expected `img-src` is passed through unchanged, with a warning logged.
 - Needs: nothing
 - Ticket: #31
+- Done 2026-12-26: pytest tests → 299 passed (test_csp.py); a real server sends both on `/iguana/`.
 
-### [ ] S-2: A finished job is held for its browser, then deleted
+### [x] S-2: A finished job is held for its browser, then deleted
 - Files: `services/held.py` (new), `services/jobs.py`, `bff/studio.py`, `service.py`, `client.py`, tests.
 - Interfaces:
   - `data/held/<job_id>/`: the files, and `job.json` `{v: 1, finished, files: [{name, type, size}], meta}`,
@@ -118,6 +119,8 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   with a set clock; a new process still serves a held job; two outputs in the same second get different names.
 - Needs: nothing
 - Ticket: #32
+- Done 2026-12-26: pytest tests → 299 passed (test_held.py). A real server started on prepared folders kept and
+  served the finished job, and deleted the unfinished and the expired one.
 
 ### [ ] S-3: The store, in the browser or in a folder
 - Files: `appcode/static/store.js` (interface, IndexedDB), `appcode/static/store-folder.js`, `appcode/ui/store.py` (all new),
@@ -243,3 +246,11 @@ Accounts, syncing between browsers, encrypting what is stored, subfolders in the
 keeping running jobs across a restart (IG-001), and removing old files from ComfyUI's folders.
 
 ## Decided while building
+
+- **D-19: Between S-2 and S-4 this branch's page shows no results:** jobs already hold their outputs, and the
+  page still looks in the gallery folder. Keeping both ways working would be code written to be deleted.
+  Cost if wrong: none outside the branch, which merges only when it is whole. (Claude)
+- **D-20: The start-up sweep runs only from `service.py`'s main entry.** The BFF imports `service` a second time
+  while jobs run, and a sweep there would delete a running job's folder. (Claude)
+- **D-21: `collected` also removes the job from the table,** so a second tab asking for it gets `not_found` and must
+  look for the job id in the store. Collecting a running job is refused. (Claude)

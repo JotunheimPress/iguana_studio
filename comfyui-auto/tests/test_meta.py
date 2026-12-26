@@ -109,32 +109,20 @@ def test_seed_is_settled_once():
     assert g["seed"] == 7
 
 
-def _fake_job(monkeypatch, gallery, fail_write=False):
+def test_a_finished_job_carries_its_settings(monkeypatch, gallery):
     def run(workflow, save_dir, **kw):
         out = Path(save_dir) / "out.png"
         out.write_bytes(b"png")
         return [out]
 
     monkeypatch.setattr(client, "run_workflow", run)
-    monkeypatch.setattr(server, "warm_thumbs", lambda names=None: 0)
     monkeypatch.setattr(jobs.text2img, "build", lambda **kw: {})
-    if fail_write:
-        monkeypatch.setattr(meta, "write", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
     job_id = jobs.new_id()
     jobs._run(job_id, "text2img", {}, record=meta.record("text2img", FIELDS, UI))
-    return jobs.view(job_id)
-
-
-def test_a_finished_job_saves_its_settings(monkeypatch, gallery):
-    v = _fake_job(monkeypatch, gallery)
-    assert v["status"] == "done" and v["files"] == ["out.png"]
-    assert v["meta"]["settings"]["seed"] == 42
-    assert meta.read("out.png")["ui"]["mode"] == "generate"
-
-
-def test_settings_that_cannot_be_saved_do_not_fail_the_job(monkeypatch, gallery):
-    v = _fake_job(monkeypatch, gallery, fail_write=True)
-    assert v["status"] == "done" and v["files"] == ["out.png"]
+    v = jobs.view(job_id)
+    assert v["status"] == "done" and v["meta"]["settings"]["seed"] == 42
+    assert v["meta"]["ui"]["mode"] == "generate"
+    assert meta.names() == set()                            # nothing is left in the gallery folder
 
 
 def test_generate_saves_the_seed_it_picked(monkeypatch, gallery):

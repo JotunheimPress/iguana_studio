@@ -90,22 +90,18 @@ def test_names_cannot_leave_the_gallery(server, root):
     assert (root / "secret.png").exists()
 
 
-def test_job_saves_into_the_gallery(root, monkeypatch):
-    from services import jobs
-
-    seen = {}
+def test_a_job_leaves_the_gallery_folder_alone(root, monkeypatch):
+    """The page's outputs are held for its browser; only run.py saves into the gallery."""
+    from services import held, jobs
 
     def fake_run(workflow, save_dir, **kw):
-        seen["dir"] = Path(save_dir)
         _png(Path(save_dir) / "out.png")
         return [Path(save_dir) / "out.png"]
 
     monkeypatch.setattr(jobs.client, "run_workflow", fake_run)
-    import server as s
-
-    monkeypatch.setattr(s, "warm_thumbs", lambda names=None: 0)
     monkeypatch.setattr(jobs.text2img, "build", lambda **kw: {})
-    jobs.JOBS["t1"] = {"status": "queued"}
-    jobs._run("t1", "text2img", {})
-    assert jobs.JOBS["t1"]["status"] == "done", jobs.JOBS["t1"]
-    assert seen["dir"] == root / "iguana_studio" / "gallery"
+    job_id = jobs.new_id()
+    jobs._run(job_id, "text2img", {})
+    assert jobs.JOBS[job_id]["status"] == "done", jobs.JOBS[job_id]
+    assert held.file(job_id, "out.png")
+    assert not (root / "iguana_studio").exists()

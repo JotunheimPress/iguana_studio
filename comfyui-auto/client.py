@@ -139,8 +139,9 @@ def _collect_output_items(result: dict) -> list[dict]:
     return items
 
 
-def download_outputs(result: dict, save_dir: str | Path = "outputs") -> list[Path]:
-    """Download every output file from a completed job result."""
+def download_outputs(result: dict, save_dir: str | Path = "outputs", rename=None) -> list[Path]:
+    """Download every output file from a completed job result. `rename(name)` gives the name
+    to save each one under; without it ComfyUI's own is kept."""
     save_dir = Path(save_dir)
     save_dir.mkdir(parents=True, exist_ok=True)
 
@@ -153,7 +154,7 @@ def download_outputs(result: dict, save_dir: str | Path = "outputs") -> list[Pat
         }
         resp = requests.get(f"{COMFY_URL}/view", params=params)
         resp.raise_for_status()
-        out_path = save_dir / item["filename"]
+        out_path = save_dir / (rename(item["filename"]) if rename else item["filename"])
         out_path.write_bytes(resp.content)
         paths.append(out_path)
 
@@ -260,6 +261,7 @@ def run_workflow(
     on_progress=None,
     on_queued=None,
     should_stop=None,
+    rename=None,
 ) -> list[Path]:
     """Queue a workflow, wait for it, download results. Returns saved file paths.
 
@@ -270,7 +272,8 @@ def run_workflow(
 
     `on_queued(prompt_id)` is called once ComfyUI has the job — the id `cancel` needs.
     `should_stop()` is asked while waiting; when it says yes this raises Cancelled, and
-    nothing is downloaded even if the job finished in the meantime.
+    nothing is downloaded even if the job finished in the meantime. `rename` as in
+    `download_outputs`.
     """
     if not is_running():
         raise ConnectionError(
@@ -304,7 +307,7 @@ def run_workflow(
         msgs = [m for m in status.get("messages", []) if m[0] == "execution_error"]
         raise RuntimeError(f"Workflow failed: {msgs}")
 
-    paths = download_outputs(result, save_dir)
+    paths = download_outputs(result, save_dir, rename)
     for p in paths:
         print(f"  Saved → {p}")
     return paths

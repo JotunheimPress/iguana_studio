@@ -79,7 +79,8 @@ Press **Choose a folder…** in the gallery's header (it is also offered on your
 moves what was in browser storage there.
 
 - It works in **Chrome, Edge and Brave on a computer**, at `https://` or `http://localhost`. Firefox, Safari,
-  phones, tablets and plain `http://` addresses use browser storage.
+  phones, tablets and plain `http://` addresses use browser storage. It was tested on Linux, not on Windows:
+  if it fails there, please [open an issue](https://github.com/JotunheimPress/iguana_studio/issues).
 - After a restart the browser may ask again: press **Reconnect**. "Allow on every visit" stops that.
 - The folder is the gallery: files you delete, add or rename there change in the page too. Settings and
   saved prompts are in `iguana-data` inside it. Back it up like any folder.

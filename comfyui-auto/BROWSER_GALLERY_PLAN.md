@@ -84,7 +84,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
 
 ## Steps
 
-### [ ] S-0: The folder works on a real Linux and a real Windows computer
+### [x] S-0: The folder works on a real Linux and a real Windows computer
 - Files: `tests/folder-check.html` (new, one self-contained page).
 - Does: picks Pictures, makes `Iguana Studio`, writes, lists, reads back and deletes a small test image, saves the
   folder's handle, and after a reload says whether the browser asks again. It deletes only its own file.
@@ -92,6 +92,8 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   remembered. If picking Pictures is refused, stop: D-12 has to change.
 - Needs: nothing
 - Ticket: #30
+- Done 2026-12-26 on Linux (Brave, the real Pictures folder, over HTTPS): every line green, not asked again.
+  **Windows was not tested**, by the user's decision (D-34).
 - Linux done 2026-12-26, by the user: Brave 1.101 (Flatpak) on Bazzite, over HTTPS. Pictures was refused until
   `flatpak override --user --filesystem=xdg-pictures com.brave.Browser`; then every line passed and the browser
   did not ask again. Windows waits until before release (user); S-3 goes ahead without it.
@@ -239,7 +241,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   `iguana-comfyui:pre-browser-gallery` first, and start from it. The gallery folder is untouched either way.
 - Check: through the HTTPS address in Chrome or Edge, an image appears in `Pictures/Iguana Studio`; on a tablet, one
   is kept in the browser; each device shows only its own; the old gallery's 6 images are offered.
-- Needs: S-0 on Windows, S-8, and the PR merged
+- Needs: S-8, and the PR merged
 - Ticket: #39
 
 ## Likely failures
@@ -298,3 +300,6 @@ keeping running jobs across a restart (IG-001), and removing old files from Comf
 - **D-33: A video is saved under its job's id** (`iguana/<job id>`). ComfyUI skips a save it has already done with the same
   inputs and reports the old file, which would be the deleted one. Only a file with the job's own id is
   ever deleted, also when a cancelled job finished anyway. (Claude)
+- **D-34: Windows is released untested.** There is no Windows computer to test on; it is assumed to work, and a report that
+  it doesn't becomes a bug. Cost if wrong: the folder can't be chosen there, and images stay in the browser's
+  storage, which the page already handles. (user)

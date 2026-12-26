@@ -85,7 +85,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
 - Check, by the user: every line green in Chrome or Edge on Linux and on Windows, and "Allow on every visit" is
   remembered. If picking Pictures is refused, stop: D-12 has to change.
 - Needs: nothing
-- Ticket:
+- Ticket: #30
 
 ### [ ] S-1: The page may show pictures and videos from browser storage
 - Files: `service.py`, `tests/test_csp.py` (new).
@@ -93,7 +93,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
 - Check: unit tests: the header of `/iguana/` has both and is otherwise pytincture's own; a policy
   without the expected `img-src` is passed through unchanged, with a warning logged.
 - Needs: nothing
-- Ticket:
+- Ticket: #31
 
 ### [ ] S-2: A finished job is held for its browser, then deleted
 - Files: `services/held.py` (new), `services/jobs.py`, `bff/studio.py`, `service.py`, `client.py`, tests.
@@ -108,7 +108,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
 - Check: unit tests: held, fetched, confirmed, gone; a wrong name, a wrong id and `../` give 404; expiry
   with a set clock; a new process still serves a held job; two outputs in the same second get different names.
 - Needs: nothing
-- Ticket:
+- Ticket: #32
 
 ### [ ] S-3: The store, in the browser or in a folder
 - Files: `appcode/static/store.js` (interface, IndexedDB), `appcode/static/store-folder.js`, `appcode/ui/store.py` (all new),
@@ -132,7 +132,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   file added or removed behind the page's back; other files untouched; a move cut off halfway loses
   nothing. The tests hand the page a private browser folder instead of the picker.
 - Needs: S-0, S-1
-- Ticket:
+- Ticket: #33
 
 ### [ ] S-4: Results and the gallery come from the store
 - Files: `iguana.py`, `ui/jobs.py`, `ui/gallery.py`, `ui/viewer.py`, `ui/panels.py`; `bff/gallery.py`,
@@ -155,14 +155,14 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   output is still held; a second browser profile sees an empty gallery; a job finished while the folder needs reconnecting is saved after Reconnect; image and video in the viewer,
   Download, Reuse settings, Refine from the gallery and Delete work.
 - Needs: S-2, S-3
-- Ticket:
+- Ticket: #34
 
 ### [ ] S-5: Saved prompts are kept in the store
 - Files: `ui/sidebar.py`; `bff/prompts.py` and the write functions in `server.py` go.
 - Values: the picker, names, confirms and limits (name 80, field 4000 characters) stay as they are.
 - Check: `tests/browser.py`: save, reload, load, overwrite, delete; a second profile sees none.
 - Needs: S-3
-- Ticket:
+- Ticket: #35
 
 ### [ ] S-6: Export, import, and bringing in the old gallery
 - Files: `appcode/static/zip.js` (new), `ui/gallery.py`, `ui/store.py`, `static/iguana.css`, `bff/legacy.py` (new),
@@ -179,7 +179,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   `zipfile` opens the export and its checksums pass; a damaged and an unrelated zip are refused with
   nothing changed; importing twice adds nothing; the old folder's files are the same after a copy.
 - Needs: S-4, S-5
-- Ticket:
+- Ticket: #36
 
 ### [ ] S-7: ComfyUI keeps no lasting copy
 - Files: `workflows/*.py`, `client.py`, `services/jobs.py`, tests; `run-podman.sh`.
@@ -189,7 +189,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   a `[temp]` source reaches `LoadImage` in every mode that takes one. By hand on the GPU (ask first): one
   image, one Refine and one video leave no new file in `ComfyUI/input` or `ComfyUI/output`.
 - Needs: S-4
-- Ticket:
+- Ticket: #37
 
 ### [ ] S-8: The docs say where your work is
 - Files: `README.md`, `CLAUDE.md`, `docs/wiki/` (`getting-started`, `gallery`, `prompts`, `architecture`, `troubleshooting`),
@@ -198,7 +198,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   otherwise, how to back up, the 24 hours, what ComfyUI keeps.
 - Check: no page still says the gallery or prompts are on the server, except the old gallery and the CLI.
 - Needs: S-6, S-7
-- Ticket:
+- Ticket: #38
 
 ### [ ] S-9: Installed on this machine (changes a running service: ask first)
 - Rebuild and restart the `iguana` container. A running job is lost. Undo: tag the current image
@@ -206,7 +206,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
 - Check: through the HTTPS address in Chrome or Edge, an image appears in `Pictures/Iguana Studio`; on a tablet, one
   is kept in the browser; each device shows only its own; the old gallery's 6 images are offered.
 - Needs: S-8, and the PR merged
-- Ticket:
+- Ticket: #39
 
 ## Likely failures
 

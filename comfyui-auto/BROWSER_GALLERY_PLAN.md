@@ -122,7 +122,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
 - Done 2026-12-26: pytest tests → 299 passed (test_held.py). A real server started on prepared folders kept and
   served the finished job, and deleted the unfinished and the expired one.
 
-### [ ] S-3: The store, in the browser or in a folder
+### [x] S-3: The store, in the browser or in a folder
 - Files: `appcode/static/store.js` (interface, IndexedDB), `appcode/static/store-folder.js`, `appcode/ui/store.py` (all new),
   `tests/browser.py` (new: Playwright against a server with a stub in place of ComfyUI).
 - Interfaces: `window.iguanaStore`: `items()`, `add(item, blob)`, `blob(name)`, `thumbUrl(name)`, `remove(name)`,
@@ -145,6 +145,8 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   nothing. The tests hand the page a private browser folder instead of the picker.
 - Needs: S-0, S-1
 - Ticket: #33
+- Done 2026-12-26: tests/browser.py → 30 checks pass, three runs in a row; pytest tests → 299 passed. Listing
+  1,000 items: 10 ms in the browser, 170 ms then 55 ms in a folder. `ui/store.py` is first exercised in S-4.
 
 ### [ ] S-4: Results and the gallery come from the store
 - Files: `iguana.py`, `ui/jobs.py`, `ui/gallery.py`, `ui/viewer.py`, `ui/panels.py`; `bff/gallery.py`,
@@ -254,3 +256,10 @@ keeping running jobs across a restart (IG-001), and removing old files from Comf
   while jobs run, and a sweep there would delete a running job's folder. (Claude)
 - **D-21: `collected` also removes the job from the table,** so a second tab asking for it gets `not_found` and must
   look for the job id in the store. Collecting a running job is refused. (Claude)
+- **D-22: `items()` carries a yes/no for settings, and `meta(name)` reads them,** as the server's gallery did. A
+  folder would otherwise have to read every record to draw the list. What it did read is remembered in
+  IndexedDB (`seen`). `state()` also has `gone` (the folder was deleted) and `refused` (no storage). (Claude)
+- **D-23: Two files count as the same item only if their bytes are the same,** not by job id. That covers a job
+  collected twice, an import run twice and a move that was cut off, with one rule. (Claude)
+- **D-24: The store checks a prompt's limits,** since the server no longer sees prompts. A `prompts.json` that
+  can't be read is never overwritten; saving reports it instead. (Claude)

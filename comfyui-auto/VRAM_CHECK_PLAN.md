@@ -1,6 +1,7 @@
 # GPU memory: a readout in the top bar and a button to free it
 
-Status: approved 2026-12-24 (first approved 2026-12-23; changed after S-1's check, see D-8)
+Status: approved 2026-12-26 (first approved 2026-12-23; changed after S-1's check, see D-8, and
+after the test on the Halo, see D-12)
 
 The top bar shows how much GPU memory is free on the card, and a "Free memory" button
 unloads ComfyUI's models, replacing the `curl` command in the troubleshooting page. Today
@@ -49,6 +50,13 @@ dropped: see D-8.
   models. The container has no other source: `nvidia-smi` inside a container lists no
   processes. A warning on plain free memory would fire after almost every job, since ComfyUI
   keeps its last model loaded. (user, 2026-12-24, from the options I gave)
+
+- **D-12: On AMD, the amount in use comes from the kernel driver.** Tested on the Halo, ComfyUI's
+  figure left out every other program (93.8 GB free against 72), so D-1 and D-2 hold only for NVIDIA.
+  `/sys/class/drm` is readable in the container. It is used only when exactly one memory pool has
+  ComfyUI's exact total; otherwise ComfyUI's figure stands. Cost if wrong: too much free memory is
+  shown, as before. The tooltip no longer says "by every program", which may not hold then.
+  (user, 2026-12-26)
 
 ## Open questions
 
@@ -106,6 +114,16 @@ None.
 - Needs: S-1, S-2, S-4.
 - Ticket: #27
 - Done 2026-12-24: strings in the docs compared with `appcode/iguana.py` and `services/vram.py`.
+
+### [x] S-6: The figure is right on an AMD card
+- Files: `services/vram.py`, `appcode/iguana.py` (tooltip), `tests/test_vram.py`, docs.
+- Interfaces: `vram.driver_used(total) -> int | None` (D-12).
+- Check: unit tests for one match, no match, twin cards and unreadable files. By hand on the Halo with
+  a text model loaded: the readout is within 0.3 GB of the driver, before and after Free memory.
+- Needs: S-1, S-2, S-4.
+- Ticket: #28
+- Done 2026-12-26: pytest tests → 278 passed; tests/smoke.py with SMOKE_GENERATE=1 → PASS. On the Halo with a
+  text model loaded: readout 60.5 GB free, driver 60.5; after Free memory 72.1 and 72.1.
 
 ## Likely failures
 

@@ -29,7 +29,7 @@ comfyui-auto/
 │   ├── jobs.py     # the job table, one thread per job, parameters, progress and ETA
 │   ├── models.py   # recommended steps, CFG and size per model
 │   ├── meta.py     # each output's saved settings
-│   └── vram.py     # the card's GPU memory, from ComfyUI
+│   └── vram.py     # the card's GPU memory, from ComfyUI and the AMD driver
 ├── appcode/        # the page (pytincture's modules_path)
 │   ├── iguana.py   #   the shell: top bar, layout, mode tabs, generate, upload
 │   ├── ui/         #   prompt, modifiers, sidebar, LoRAs, panels, jobs, gallery, viewer

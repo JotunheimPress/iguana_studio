@@ -596,7 +596,11 @@ of 11.6`, refreshed by the 10 s status poll and when a job ends.
 
 - **The figures are the whole card's**, from ComfyUI's `/system_stats` first device
   (`services/vram.py` `read()` → `{total, free, used}`, GiB shown as "GB"). The container has
-  no `nvidia-smi`. They match `nvidia-smi` within 0.1 GB.
+  no `nvidia-smi`. On NVIDIA they match `nvidia-smi` within 0.1 GB.
+- **On AMD, ComfyUI counts only its own process** (Halo, 2026-12-26: 93.8 GB free by ComfyUI, 72 by
+  the driver, with a text model loaded). So `driver_used()` reads `/sys/class/drm/card*/device/
+  mem_info_{vram,gtt}_*` and uses it when exactly one pool has ComfyUI's exact total. Otherwise,
+  such as twin cards or ComfyUI on another machine, ComfyUI's figure stands.
 - **There is no "will it fit" warning, on purpose.** ComfyUI cannot say how much of the card
   is its own: after an SDXL job `torch_vram_total` read 10 MB while its process held 6.9 GB.
   So "what other programs hold" cannot be worked out, and plain free memory is low after every

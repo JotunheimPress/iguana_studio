@@ -292,9 +292,9 @@ class Iguana(MainWindow):
         else:
             label.textContent = (f"ComfyUI connected · {fmt_gb(v['free'])} GB free of "
                                  f"{fmt_gb(v['total'])}")
-            label.title = (f"GPU memory in use: {fmt_gb(v['used'])} GB, by every program on the "
-                           "card. That includes the models ComfyUI keeps loaded, which it "
-                           "swaps out by itself when a job needs the room.")
+            label.title = (f"GPU memory in use: {fmt_gb(v['used'])} GB. That includes the "
+                           "models ComfyUI keeps loaded, which it swaps out by itself when a "
+                           "job needs the room.")
         by_id("free-btn").hidden = v is None
 
     async def free_memory(self):

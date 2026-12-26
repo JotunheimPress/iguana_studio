@@ -13,7 +13,7 @@ card. If the text model is loaded too, they don't fit.
 
 - With AI Ecosystem: stop the text model first (`stack down koboldcpp`), or free ComfyUI's memory
   from the dashboard's VRAM screen.
-- The top bar shows how much GPU memory is free on the card, counting every program.
+- The top bar shows how much GPU memory is free on the card, including what other programs use.
 - After a big job, **ComfyUI keeps the model loaded**, so the figure stays low. ComfyUI makes
   room by itself for its next job, but another program may not start for lack of memory.
   Press **Free memory** in the top bar to unload ComfyUI's models (no restart needed). It is

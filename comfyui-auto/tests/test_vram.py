@@ -18,6 +18,20 @@ from services import vram  # noqa: E402
 G = 1024 ** 3
 
 
+@pytest.fixture(autouse=True)
+def drm(tmp_path, monkeypatch):
+    """No driver figures unless a test writes some: never this machine's own card."""
+    monkeypatch.setattr(vram, "DRM", tmp_path)
+
+    def card(n, **pools):
+        d = tmp_path / f"card{n}" / "device"
+        d.mkdir(parents=True)
+        for pool, (total, used) in pools.items():
+            (d / f"mem_info_{pool}_total").write_text(f"{total}\n")
+            (d / f"mem_info_{pool}_used").write_text(f"{used}\n")
+    return card
+
+
 def stats(total, free, torch_total, torch_free):
     return {"system": {}, "devices": [{"name": "cuda:0", "type": "cuda", "vram_total": total,
             "vram_free": free, "torch_vram_total": torch_total, "torch_vram_free": torch_free}]}
@@ -37,6 +51,30 @@ def test_read_gives_nothing_without_usable_figures(bad):
 def test_read_never_goes_negative_or_past_the_card():
     assert vram.read(stats(12 * G, 13 * G, 0, 0)) == {"total": 12 * G, "free": 12 * G, "used": 0}
     assert vram.read(stats(12 * G, -5 * G, 0, 0)) == {"total": 12 * G, "free": 0, "used": 12 * G}
+
+
+def test_an_amd_card_counts_every_program(drm):
+    """The Halo: ComfyUI sees only itself; the driver sees the text model too."""
+    drm(0, vram=(G // 2, G // 2), gtt=(94 * G, 22 * G))
+    assert vram.read(stats(94 * G, 93 * G, 0, 0)) == {"total": 94 * G, "free": 72 * G, "used": 22 * G}
+
+
+def test_a_discrete_amd_card_is_matched_by_its_own_memory(drm):
+    drm(0, vram=(16 * G, 9 * G), vis_vram=(16 * G, 1 * G), gtt=(32 * G, 1 * G))
+    assert vram.read(stats(16 * G, 15 * G, 0, 0))["free"] == 7 * G
+
+
+def test_the_driver_is_ignored_when_the_card_is_not_clear(drm):
+    drm(0, vram=(16 * G, 9 * G))
+    assert vram.read(stats(12 * G, 2 * G, 0, 0))["free"] == 2 * G      # another card
+    drm(1, vram=(16 * G, 1 * G))
+    assert vram.read(stats(16 * G, 15 * G, 0, 0))["free"] == 15 * G    # twins
+
+
+def test_unreadable_driver_figures_are_ignored(drm, tmp_path):
+    drm(0, gtt=(94 * G, 22 * G))
+    (tmp_path / "card0/device/mem_info_gtt_used").write_text("?")
+    assert vram.read(stats(94 * G, 93 * G, 0, 0))["free"] == 93 * G
 
 
 # --- client + BFF ---------------------------------------------------------------------

@@ -61,6 +61,14 @@ def failed(result, what: str) -> bool:
     return True
 
 
+def fmt_gb(n) -> str:
+    """Bytes as GiB with one decimal, the unit nvidia-smi and the stack dashboard show."""
+    try:
+        return f"{float(n) / 1024 ** 3:.1f}"
+    except (TypeError, ValueError):
+        return "?"
+
+
 def settings_line(meta) -> str:
     """One line for a saved settings record (services/meta.py): model · size · steps · … · seed.
     Only what the task used is in the record, so only that is shown."""

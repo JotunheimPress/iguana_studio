@@ -36,6 +36,10 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); transition: background .3s; }
 .status-dot.online { background: var(--success); }
 .status-label { font-size: 12px; color: var(--muted); }
+.btn-free { padding: 3px 10px; background: transparent; color: var(--muted); border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; cursor: pointer; }
+.btn-free:hover:not(:disabled) { color: var(--text); border-color: var(--accent); }
+.btn-free:disabled { opacity: .5; cursor: default; }
+.btn-free[hidden] { display: none; }
 .topbar-right { margin-left: auto; display: flex; gap: 10px; align-items: center; }
 .flex-gap { display: flex; gap: 8px; align-items: center; }
 .btn-generate {

@@ -209,7 +209,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   zips, importing twice, three parts, the old gallery); `pytest tests` → 298 passed; `tests/smoke.py` → PASS against
   the stand-in. 300 MB: 2.5 s to export, 2.6 s to check.
 
-### [ ] S-7: ComfyUI keeps no lasting copy
+### [x] S-7: ComfyUI keeps no lasting copy
 - Files: `workflows/*.py`, `client.py`, `services/jobs.py`, tests; `run-podman.sh`.
 - Values: D-10 and D-16. The command line keeps `SaveImage`. Videos: prefix `iguana/`, only the file the job
   itself reported is deleted, and without the mount nothing is deleted and nothing fails.
@@ -218,8 +218,9 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   image, one Refine and one video leave no new file in `ComfyUI/input` or `ComfyUI/output`.
 - Needs: S-4
 - Ticket: #37
-- Built 2026-12-26, not ticked: `pytest tests` → 305 passed (every workflow, the video's deletion, the mount),
-  `tests/browser.py` → PASS. The check by hand on the GPU is still to do.
+- Done 2026-12-26: `pytest tests` → 305 passed (every workflow, the video's deletion, the mount),
+  `tests/browser.py` → PASS. On the GPU (FLUX schnell image 12 s,
+  Refine 12 s, WAN video 223 s): all three in the browser, and the 480 files in `ComfyUI/input` and `output` unchanged.
 
 ### [ ] S-8: The docs say where your work is
 - Files: `README.md`, `CLAUDE.md`, `docs/wiki/` (`getting-started`, `gallery`, `prompts`, `architecture`, `troubleshooting`),

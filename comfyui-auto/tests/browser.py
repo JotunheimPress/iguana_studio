@@ -28,6 +28,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -132,6 +133,15 @@ class Server:
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x96:rate=8:duration=1",
                             "-c:v", "libvpx-vp9", str(clip)], check=True)
             Comfy.video = clip.read_bytes()
+        self.old = self.dir / "root" / "iguana_studio" / "gallery"          # what the server kept before
+        (self.old / ".meta").mkdir(parents=True)
+        for i in range(3):
+            (self.old / f"old_{i}.png").write_bytes(png(40 + i, 30, b"xyz"))
+        (self.old / ".meta" / "old_1.png.json").write_text(json.dumps(
+            {"v": 1, "task": "text2img", "created": 1_700_000_000.5, "settings": {"seed": 7}, "ui": {}}))
+        (self.dir / "app" / "data").mkdir(exist_ok=True)
+        (self.dir / "app" / "data" / "saved-prompts.json").write_text(json.dumps(
+            [{"name": "old prompt", "fields": {"f-extra": "from the server"}, "saved": 1_700_000_000}]))
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
@@ -436,8 +446,12 @@ async def a_browser_that_stores_nothing_says_so(ctx, url, pg, place):
 
 # ── the whole page ───────────────────────────────────────────────────────────
 
-async def page(ctx, url: str, before: str = "", place: str = "browser"):
+async def page(ctx, url: str, before: str = "", place: str = "browser", legacy: bool = False):
+    """`legacy`: let it offer the old gallery (every check shares the server that has one)."""
     pg = await ctx.new_page()
+    if not legacy:
+        await pg.add_init_script("""try { localStorage.getItem('iguana.legacy') ||
+            localStorage.setItem('iguana.legacy', '{"asked": true}'); } catch {}""")
     await pg.add_init_script("""window.showDirectoryPicker = async () => {
         if (!navigator.userActivation.isActive) throw new DOMException('no click', 'SecurityError');
         return (await navigator.storage.getDirectory()).getDirectoryHandle('Pictures', {create: true}); };
@@ -504,7 +518,7 @@ async def page_keeps_what_it_makes(ctx, url, server, place):
     same(await pg.is_hidden(".output-warn"), True, "no warning")
     await pg.reload()
     await loaded(pg)
-    same(await pg.text_content("#gallery-count"), "1 image", "count")
+    same(await pg.text_content("#gallery-count"), "1 item · 1 KB", "count")
     await open_gallery(pg)
     await pg.wait_for_function("document.querySelector('.gthumb')?.naturalWidth > 0")
     if place == "folder":
@@ -512,7 +526,7 @@ async def page_keeps_what_it_makes(ctx, url, server, place):
     # Another browser profile, and the server, have none of it.
     other = await ctx.browser.new_context()
     two = await page(other, url)
-    same(await two.text_content("#gallery-count"), "0 images", "the other profile")
+    same(await two.text_content("#gallery-count"), "0 items", "the other profile")
     await other.close()
 
 
@@ -637,7 +651,7 @@ async def page_moves_to_a_folder_later(ctx, url, server, place):
     await pg.click("#gallery-place-btn")
     await until(pg, "async () => await S.state() === 'folder' && !await S.leftInBrowser() && (await S.items()).length === 1")
     same((await pg.evaluate("names()"), (await pg.evaluate("n => S.meta(n)", before[0]))["task"]), (before, "text2img"), "moved")
-    await pg.wait_for_function("document.getElementById('gallery-count').textContent === '1 image'")
+    await pg.wait_for_function("document.getElementById('gallery-count').textContent.startsWith('1 item ')")
 
 
 @check()
@@ -688,7 +702,7 @@ async def page_two_tabs_make_one(ctx, url, server, place):
     Comfy.released.add("two-tabs")
     await pg.wait_for_selector(".output-card", timeout=20_000)
     await saved(two, 1)
-    await two.wait_for_function("document.getElementById('gallery-count').textContent === '1 image'")
+    await two.wait_for_function("document.getElementById('gallery-count').textContent.startsWith('1 item ')")
 
 
 @check(both=True)
@@ -785,6 +799,146 @@ async def page_keeps_saved_prompts(ctx, url, server, place):
     fresh = await page(other, url)
     same(await fresh.evaluate(listed), [], "another profile")
     await other.close()
+
+
+async def everything(pg) -> dict:
+    """All there is in the store, bytes included."""
+    return await pg.evaluate("""async () => { const out = {prompts: await S.prompts(), items: []};
+        for (const i of await S.items()) { const h = await crypto.subtle.digest('SHA-256', await (await S.blob(i.name)).arrayBuffer());
+          out.items.push({...i, meta: await S.meta(i.name), sha: Array.from(new Uint8Array(h)).join()}); }
+        return out; }""")
+
+
+async def exported(pg, parts: int = 1) -> list[Path]:
+    files = []
+    pg.on("download", files.append)
+    await pg.click("#gallery-export")
+    for _ in range(200):
+        if len(files) == parts:
+            break
+        await asyncio.sleep(0.05)
+    same(len(files), parts, "exported files")
+    pg.remove_listener("download", files.append)
+    out = []
+    for d in files:
+        same(bool(re.fullmatch(rf"iguana-studio-\d{{8}}-\dof{parts}\.zip", d.suggested_filename)), True, d.suggested_filename)
+        out.append(Path(await d.path()))
+    return out
+
+
+async def toast_says(pg, text: str) -> None:
+    await pg.wait_for_function("t => document.body.textContent.includes(t)", arg=text, timeout=15_000)
+
+
+async def give(pg, *files) -> None:
+    await pg.set_input_files("#import-input", [
+        {"name": f"{i}.zip", "mimeType": "application/zip", "buffer": f if isinstance(f, bytes) else f.read_bytes()}
+        for i, f in enumerate(files)])
+
+
+@check()
+async def page_exports_and_imports(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await generate(pg, "exported")
+    await saved(pg, 1)
+    await pg.evaluate("""async () => { for (let i = 0; i < 3; i++)
+        await S.add({name: `ü ${i}.png`, created: 1.7e9 + i}, new Blob([crypto.getRandomValues(new Uint8Array(5000))]));
+        await S.savePrompt({name: 'kept', fields: {'f-extra': 'a "quoted" prompt'}}); }""")
+    before = await everything(pg)
+    one, = await exported(pg)
+    with zipfile.ZipFile(one) as z:
+        same(z.testzip(), None, "checksums")
+        same(sorted(z.namelist()), sorted(["iguana.json"] + ["media/" + i["name"] for i in before["items"]]), "names")
+        same({i.compress_type for i in z.infolist()}, {zipfile.ZIP_STORED}, "not compressed")
+    # In a cleared browser: the same items, settings, dates and bytes.
+    other = await ctx.browser.new_context()
+    two = await page(other, url)
+    await give(two, one)
+    await toast_says(two, "Added 4 items and 1 prompt.")
+    same(await everything(two), before, "after the import")
+    await give(two, one)
+    await toast_says(two, "Added 0 items. 4 were already here.")
+    same(await everything(two), before, "after importing twice")
+    # Nothing is added from a file that is not whole, or is not ours.
+    await two.evaluate("async () => { for (const i of await S.items()) await S.remove(i.name); await S.removePrompt('kept'); }")
+    data = one.read_bytes()
+    flipped = bytearray(data)
+    flipped[data.index(b"\x89PNG") + 20] ^= 1
+    stranger = Path(server.dir) / "stranger.zip"
+    with zipfile.ZipFile(stranger, "w") as z:
+        z.writestr("media/a.png", b"x")
+    for what, why in ((bytes(flipped), "damaged"), (data[:-300], "damaged"), (data[300:], "damaged"), (b"hello", "not a zip"),
+                      (b"", "not a zip"), (stranger, "not an Iguana Studio export")):
+        await two.evaluate("document.querySelectorAll('.wapyt-toast').forEach(e => e.remove())")
+        await give(two, what)
+        await toast_says(two, "was not imported")
+        await toast_says(two, why)
+        same(await everything(two), {"items": [], "prompts": []}, f"after a bad file ({why})")
+    # A zip that was unpacked and packed again, compressed, is still an export.
+    again = Path(server.dir) / "again.zip"
+    with zipfile.ZipFile(one) as a, zipfile.ZipFile(again, "w", zipfile.ZIP_DEFLATED) as b:
+        for n in a.namelist():
+            b.writestr(n, a.read(n))
+    await give(two, again)
+    await until(two, "async () => (await S.items()).length === 4 && (await S.prompts()).length === 1")
+    same(await everything(two), before, "after importing a repacked one")
+    await other.close()
+
+
+@check()
+async def page_exports_in_parts(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await pg.evaluate("""async () => { iguanaZip.part = 10000; for (let i = 0; i < 5; i++)
+        await S.add({name: `${i}.png`, created: 1.7e9 + i}, new Blob([crypto.getRandomValues(new Uint8Array(4000))])); }""")
+    before = await everything(pg)
+    parts = await exported(pg, 3)
+    other = await ctx.browser.new_context()
+    two = await page(other, url, place="folder")                                   # a folder takes them as well
+    await give(two, parts[1])
+    await until(two, "async () => (await S.items()).length === 2")                 # each one by itself
+    await toast_says(two, "Added 2 items.")
+    await give(two, *parts)
+    await toast_says(two, "Added 3 items. 2 were already here.")
+    same(await everything(two), before, "all parts")
+    same(await two.is_hidden("#gallery-export"), True, "a folder has no Export")
+    await other.close()
+
+
+@check(both=True)
+async def page_copies_the_old_gallery(ctx, url, server, place):
+    was = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in server.old.rglob("*") if p.is_file()}
+    pg = await page(ctx, url, place=place, legacy=True)
+    if place == "browser":
+        await pg.click("#store-notice [data-place=dismiss]")
+    where = "your folder" if place == "folder" else "this browser"
+    text = f"3 images are in the old gallery on the server, and 1 saved prompt. Copy them to {where}?"
+    await pg.wait_for_function("t => document.getElementById('store-notice').textContent.includes(t)", arg=text)
+    await pg.click("#store-notice [data-move=later]")
+    await pg.reload()
+    await loaded(pg)
+    await pg.wait_for_selector("#gallery-copy:not([hidden])")
+    same(await pg.is_hidden("#store-notice"), True, "asked once")
+    # One of the three can't be fetched at first.
+    await pg.route("**/outputs/old_2.png", lambda r: r.abort())
+    await pg.click("#gallery-copy")
+    await until(pg, "async () => (await S.items()).length === 2 && (await S.prompts()).length === 1")
+    await toast_says(pg, "1 item could not be copied")
+    await pg.unroute("**/outputs/old_2.png")
+    await pg.wait_for_selector("#gallery-copy:not([hidden])")
+    await pg.click("#gallery-copy")
+    await until(pg, "async () => (await S.items()).length === 3")
+    await pg.wait_for_selector("#gallery-copy", state="hidden")
+    all_ = await everything(pg)
+    one = next(i for i in all_["items"] if i["name"] == "old_1.png")
+    same((one["meta"]["settings"]["seed"], one["created"], one["size"]), (7, 1_700_000_000.5, len(was["old_1.png"][0])), "record")
+    same(all_["prompts"], [{"name": "old prompt", "fields": {"f-extra": "from the server"}, "saved": 1_700_000_000}], "prompt")
+    # Deleted here is not offered again, and the server's files are as they were.
+    await pg.evaluate("S.remove('old_1.png')")
+    await pg.reload()
+    await loaded(pg)
+    await pg.wait_for_timeout(300)
+    same(await pg.is_hidden("#gallery-copy"), True, "nothing left to copy")
+    same({p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in server.old.rglob("*") if p.is_file()}, was, "the old folder")
 
 
 @check()

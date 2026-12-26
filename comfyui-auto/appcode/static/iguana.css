@@ -250,7 +250,7 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; }
 .gallery-section { background: var(--surface); border-top: 1px solid var(--border); flex-shrink: 0;
   display: flex; flex-direction: column; min-height: 0; }
 .gallery-section.open { flex: 1; flex-shrink: 1; }
-.gallery-header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; cursor: pointer; user-select: none; }
+.gallery-header { display: flex; align-items: center; gap: 6px 10px; padding: 8px 16px; cursor: pointer; user-select: none; flex-wrap: wrap; }
 .gallery-header:hover { background: rgba(255,255,255,.02); }
 .gallery-title { font-size: 13px; font-weight: 600; }
 .gallery-count { font-size: 11px; color: var(--muted); }
@@ -272,6 +272,7 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; }
 .gallery-grid .inner { display: grid; gap: var(--ggap); align-content: start; justify-content: start;
   position: absolute; top: 0; left: 0; will-change: transform; }
 .gallery-empty { color: var(--muted); font-size: 13px; padding: 24px 0; }
+.gallery-empty p { margin: 8px 0 0; font-size: 12px; }
 .gallery-item { position: relative; display: flex; flex-direction: column; gap: 4px; width: var(--gtile); height: var(--gitem-h); }
 .gallery-item .gthumb { width: 100%; height: var(--gthumb); object-fit: cover; border-radius: 6px;
   border: 2px solid var(--border); cursor: pointer; transition: border-color .15s, transform .15s; display: block;

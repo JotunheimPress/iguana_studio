@@ -22,6 +22,7 @@ from ui.place import Place, notice_html
 from ui.prompt import SIDEBAR_UNUSED, active_prompt
 from ui.sidebar import Sidebar, sidebar_html
 from ui.store import StoreError, store
+from ui.transfer import Transfer, buttons_html
 
 APP_ENTRYPOINT = "Iguana"
 
@@ -80,7 +81,7 @@ class Iguana(MainWindow):
             '<div class="layout">' + sidebar_html()
             + '<div class="workspace" id="workspace">'
             f'<div class="mode-tabs" id="mode-tabs">{tabs}</div>'
-            + panels_html() + output_html() + notice_html() + gallery_html()
+            + panels_html() + output_html() + notice_html() + gallery_html(buttons_html())
             + '</div></div>')
 
         self.ready = False                       # the store is there and the lists are loaded
@@ -102,6 +103,9 @@ class Iguana(MainWindow):
         self.gallery.mount(self.menu)
         self.place = Place()
         self.place.mount()
+        self.transfer = Transfer(self.place)
+        self.transfer.mount()
+        self.place.offer, self.place.changed = self.transfer.offer, self._show_store
         self.refreshing = self.changed = False
         by_id("output-area").addEventListener("click", proxy(self._on_result_click))
         by_id("mode-tabs").addEventListener("click", proxy(self._on_tab))
@@ -115,15 +119,21 @@ class Iguana(MainWindow):
     async def _boot(self):
         await load_script("/istatic/store-folder.js")
         await load_script("/istatic/store.js")
+        await load_script("/istatic/zip.js")
         store.on_change(lambda: self._store_changed())
-        await self.place.refresh()
-        await self.gallery.load()                # the header's count
-        await self.sidebar.load_saved()
+        await self.transfer.load()
+        await self._show_store()
         await self.panels.load_checkpoints()
         await self.loras.load()
         spawn(self.place.move(), "move to folder")
         self.ready = True
         await self.jobs.tend(lambda: self.busy)  # what finished, or still runs, since last time
+
+    async def _show_store(self):
+        await self.gallery.load()                # and the header's count
+        await self.sidebar.load_saved()
+        await self.place.refresh()
+        self.transfer.update(len(self.gallery.items), len(self.sidebar.saved))
 
     def _tick(self):
         self.check_comfy()
@@ -142,9 +152,7 @@ class Iguana(MainWindow):
         try:
             while self.changed:
                 self.changed = False
-                await self.place.refresh()
-                await self.gallery.load()
-                await self.sidebar.load_saved()
+                await self._show_store()
                 await self.jobs.retry()
         finally:
             self.refreshing = False

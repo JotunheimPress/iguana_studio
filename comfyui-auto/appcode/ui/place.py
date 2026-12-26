@@ -55,7 +55,9 @@ def _btn(act: str, label: str) -> str:
 class Place:
     def __init__(self) -> None:
         self.state = "browser"
-        self.moving = False
+        self.moving = False                      # a move, copy or import has the notice strip
+        self.offer = lambda: ""                 # ui/transfer.py: shown when there is nothing else
+        self.changed = self.refresh              # iguana.py: refresh the header's buttons too
         self.refused = False                     # the last try ended without a folder
 
     def mount(self) -> None:
@@ -86,7 +88,7 @@ class Place:
             return ("<span>This browser keeps no data for this page (a private window?), so images "
                     "are not saved. Download the ones you want to keep.</span>")
         if self.state != "browser" or not store.can_folder():
-            return ""
+            return self.offer()
         if self.refused:
             text = "<span>No folder was chosen, so your images stay in this browser.</span>"
             if _is_linux():
@@ -99,11 +101,18 @@ class Place:
             return ("<span>Save your images to a folder on this computer? Pick your Pictures folder and "
                     "Iguana Studio makes its own folder in it.</span>"
                     + _btn("choose", "Choose folder") + _btn("dismiss", "Not now"))
-        return ""
+        return self.offer()
 
     def _show(self, html: str) -> None:
         el = by_id("store-notice")
         el.innerHTML, el.hidden = html, not html
+
+    def progress(self, text: str) -> None:
+        el = by_id("store-progress")
+        if el:
+            el.textContent = text
+        else:
+            self._show(f'<span id="store-progress">{esc(text)}</span>')
 
     def _on_click(self, ev) -> None:
         btn = ev.target.closest("[data-place]")
@@ -139,15 +148,10 @@ class Place:
         if self.moving or self.state != "folder" or not await store.left_in_browser():
             return
         self.moving, error = True, ""
-        self._show("<span id='store-moving'>Moving your images to the folder…</span>")
-
-        def progress(done, total):
-            el = by_id("store-moving")
-            if el:
-                el.textContent = f"Moving your images to the folder… {done} of {total}"
-
+        self.progress("Moving your images to the folder…")
         try:
-            n = await store.move_to_folder(progress)
+            n = await store.move_to_folder(
+                lambda done, total: self.progress(f"Moving your images to the folder… {done} of {total}"))
             toast(f"Moved {n} item{'' if n == 1 else 's'} to the folder." if n else "Moved to the folder.")
         except StoreError as exc:
             error = str(exc)

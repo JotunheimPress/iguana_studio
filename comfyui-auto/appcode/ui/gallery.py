@@ -32,6 +32,8 @@ from ui.viewer import Viewer
 VIDEO = (".mp4",)
 SOURCES = (".png", ".jpg", ".jpeg", ".webp")     # what Refine / Edit / Animate take
 OVERSCAN = 2
+KEPT_HERE = ("<p>Your images are kept in this browser only. Clearing its site data deletes them. "
+             "Export all makes a backup.</p>")
 
 
 def px(value) -> float:
@@ -67,11 +69,21 @@ def menu_button(name: str, meta: bool = False) -> str:
             f'title="More actions" aria-label="More actions for {esc(name)}">⋯</button>')
 
 
-def gallery_html() -> str:
+def fmt_size(n: int) -> str:
+    for unit in ("KB", "MB"):
+        n /= 1024
+        if n < 1000:
+            return f"{n:.0f} {unit}"
+    return f"{n / 1024:.1f} GB"
+
+
+def gallery_html(extra: str = "") -> str:
+    """`extra`: more buttons for the header."""
     return ('<div class="gallery-section" id="gallery-section">'
             '<div class="gallery-header" id="gallery-header"><span class="gallery-title">Gallery</span>'
             '<span class="gallery-count" id="gallery-count">loading…</span>'
             '<span class="gallery-place" id="gallery-place"></span>'
+            + extra +
             '<button type="button" class="btn-notice" id="gallery-place-btn" hidden></button>'
             '<span class="gallery-toggle-icon" id="gallery-icon">▼</span></div>'
             '<div class="gallery-grid" id="gallery-grid"><div class="gallery-sizer" id="gallery-sizer">'
@@ -311,7 +323,9 @@ class GalleryView:
 
     def _count(self) -> None:
         n = len(self.items)
-        by_id("gallery-count").textContent = f"{n} image{'' if n == 1 else 's'}"
+        size = sum(int(it.get("size") or 0) for it in self.items)
+        by_id("gallery-count").textContent = (f"{n} item{'' if n == 1 else 's'}"
+                                              + (f" · {fmt_size(size)}" if n else ""))
 
     def forget(self, name: str) -> None:
         """Drop a deleted file from the list (the DOM holds only visible rows)."""
@@ -363,7 +377,8 @@ class GalleryView:
         n = len(self.items)
         if not n:
             sizer.style.height = ""
-            inner.innerHTML = '<div class="gallery-empty">No outputs yet.</div>'
+            inner.innerHTML = ('<div class="gallery-empty">No outputs yet.' + (KEPT_HERE if self.place == "browser" else "")
+                               + '</div>')
             self.key = "empty"
             return
         root = js.getComputedStyle(js.document.documentElement)

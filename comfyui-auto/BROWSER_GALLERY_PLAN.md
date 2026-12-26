@@ -189,7 +189,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
 - Done 2026-12-26: `tests/browser.py` → PASS, 0 failed, with the prompt check in browser storage and in a folder;
   `pytest tests` → 298 passed. `server.list_prompts()` stays, read only, for S-6.
 
-### [ ] S-6: Export, import, and bringing in the old gallery
+### [x] S-6: Export, import, and bringing in the old gallery
 - Files: `appcode/static/zip.js` (new), `ui/gallery.py`, `ui/store.py`, `static/iguana.css`, `bff/legacy.py` (new),
   `server.py` (listing and `/outputs/{f}` stay, for reading only), tests.
 - Interfaces: export `iguana-studio-<yyyymmdd>-<n>of<m>.zip`: `media/<name>` and `iguana.json`
@@ -205,6 +205,9 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   nothing changed; importing twice adds nothing; the old folder's files are the same after a copy.
 - Needs: S-4, S-5
 - Ticket: #36
+- Done 2026-12-26: `tests/browser.py` → PASS, 0 failed (round trip checked with Python's `zipfile`, damaged and unrelated
+  zips, importing twice, three parts, the old gallery); `pytest tests` → 298 passed; `tests/smoke.py` → PASS against
+  the stand-in. 300 MB: 2.5 s to export, 2.6 s to check.
 
 ### [ ] S-7: ComfyUI keeps no lasting copy
 - Files: `workflows/*.py`, `client.py`, `services/jobs.py`, tests; `run-podman.sh`.
@@ -278,3 +281,9 @@ keeping running jobs across a restart (IG-001), and removing old files from Comf
   leaves the folder and its files alone. Without it, someone who deleted the folder could only pick another. (Claude)
 - **D-28: The server's thumbnails and Pillow are gone,** as is `bff/gallery.py`. The server can still list and
   serve the old gallery and read its settings, for S-6. (Claude)
+- **D-29: An import compares bytes, not only names** (D-23): the same file is skipped and counted, and a different file under
+  a taken name comes in as `-2` instead of being left out. A prompt with a taken name is skipped. The same goes
+  for the old gallery. (Claude)
+- **D-30: What was copied from the server is remembered by name in this browser** (`localStorage` `iguana.legacy`), so
+  something copied and then deleted is not offered again. (Claude)
+- **D-31: The page side is its own module, `ui/transfer.py`,** not part of `ui/gallery.py`. (Claude)

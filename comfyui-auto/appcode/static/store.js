@@ -123,6 +123,7 @@ const browser = {
 // ── which place ──────────────────────────────────────────────────────────────
 const NAME = "Iguana Studio";
 let place = "browser", folder = null, known = "", listeners = [];
+let asked = false;                                         // to keep browser storage, once per load
 const channel = window.BroadcastChannel ? new BroadcastChannel("iguana_store") : null;
 const tell = () => { for (const fn of listeners) try { fn(); } catch (e) { console.error(e); } };
 const changed = () => { channel?.postMessage("changed"); tell(); };
@@ -223,6 +224,7 @@ const store = window.iguanaStore = {
     const full = { name, type, size: blob.size, created: Number(item.created) || Date.now() / 1000,
                    job_id: item.job_id || null, meta: item.meta || null };
     const saved = await here(async s => s.add(full, blob, s === browser ? await makeThumb(blob, type) : null));
+    if (place === "browser" && !asked) { asked = true; navigator.storage?.persist?.().catch(() => {}); }
     changed();
     return saved;
   },

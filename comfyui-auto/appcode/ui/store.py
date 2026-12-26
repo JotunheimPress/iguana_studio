@@ -14,19 +14,24 @@ from ui.common import proxy
 
 
 class StoreError(Exception):
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, added=0) -> None:
         super().__init__(message)
         self.code = code
+        self.added = added                       # an import that stopped: how many got in
 
 
 async def _do(promise):
     try:
         r = await promise
     except JsException as e:
-        raise StoreError(str(getattr(e, "code", "") or "failed"), str(getattr(e, "message", e))) from None
+        raise StoreError(str(getattr(e, "code", "") or "failed"), str(getattr(e, "message", e)),
+                         getattr(e, "added", 0)) from None
     if type(r).__name__ in ("JsNull", "JsUndefined"):
         return None
     return r.to_py() if hasattr(r, "to_py") else r        # a Blob comes back as it is
+
+
+js_call = _do                                              # for static/zip.js, which fails the same way
 
 
 def _js(value):
@@ -72,8 +77,8 @@ class Store:
     async def prompts(self) -> list[dict]:
         return await _do(self._s.prompts())
 
-    async def save_prompt(self, name: str, fields: dict) -> dict:
-        return await _do(self._s.savePrompt(_js({"name": name, "fields": fields})))
+    async def save_prompt(self, name: str, fields: dict, saved=None) -> dict:
+        return await _do(self._s.savePrompt(_js({"name": name, "fields": fields, "saved": saved})))
 
     async def remove_prompt(self, name: str) -> None:
         await _do(self._s.removePrompt(name))

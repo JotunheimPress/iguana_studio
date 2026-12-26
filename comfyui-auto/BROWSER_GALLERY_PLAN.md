@@ -1,6 +1,6 @@
 # Your work lives on your computer: gallery, settings and saved prompts
 
-Status: approved 2026-12-26
+Status: approved 2026-12-26 (changed the same day after the first check in S-0, see D-18)
 
 What you make in Iguana Studio is kept where your browser runs, not on the server. In Chrome and
 Edge on a computer (Linux or Windows) that is a real folder, `Pictures/Iguana Studio`. In other browsers,
@@ -72,6 +72,12 @@ everyone who installs Iguana Studio; it replaces the server gallery (user, 2026-
 - **D-11: Held outputs are on disk (`data/held/`), not in memory,** so a restart of Iguana Studio
   loses no finished work. A job running during a restart is still lost, as today (IG-001). (Claude)
 
+- **D-18: A refused folder is explained, and browser storage carries on.** A Flatpak browser without access to
+  Pictures is handed a hidden path in `/run`, which Chromium refuses as "system files" (Brave on Bazzite,
+  2026-12-26). The browser shows its own message and the page only learns that no folder was chosen, the
+  same as a cancel. So the page can't name the cause; on Linux it shows the likely fix. Cost if wrong: a
+  hint that someone who only cancelled didn't need. (Claude, approved by the user)
+
 ## Open questions
 
 None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
@@ -86,6 +92,9 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   remembered. If picking Pictures is refused, stop: D-12 has to change.
 - Needs: nothing
 - Ticket: #30
+- Linux done 2026-12-26, by the user: Brave 1.101 (Flatpak) on Bazzite, over HTTPS. Pictures was refused until
+  `flatpak override --user --filesystem=xdg-pictures com.brave.Browser`; then every line passed and the browser
+  did not ask again. Windows waits until before release (user); S-3 goes ahead without it.
 
 ### [ ] S-1: The page may show pictures and videos from browser storage
 - Files: `service.py`, `tests/test_csp.py` (new).
@@ -150,9 +159,15 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   First visit: "Save your images to a folder on this computer? Pick your Pictures folder and Iguana Studio
   makes its own folder in it." with Choose folder, Not now. Reconnect: "Iguana Studio needs permission to
   use its folder again." with Reconnect. A folder that is gone: the same place offers Choose folder.
+  No folder chosen (D-18): "No folder was chosen, so your images stay in this browser." with Try again. On
+  Linux also: "If the browser said the folder contains system files, it is probably a Flatpak that can't see
+  your Pictures folder. Run this, restart the browser and try again:" and
+  `flatpak override --user --filesystem=xdg-pictures <app>`, where `<app>` is `com.brave.Browser` in Brave,
+  `com.microsoft.Edge` in Edge, `com.google.Chrome` in Chrome and `org.chromium.Chromium` otherwise.
 - Check: `tests/browser.py`: generate → on screen, in the gallery after a reload, and `data/held/` is empty;
   close the tab mid-job, open a new one → the output arrives; a full store → the message, and the
-  output is still held; a second browser profile sees an empty gallery; a job finished while the folder needs reconnecting is saved after Reconnect; image and video in the viewer,
+  output is still held; a second browser profile sees an empty gallery; a job finished while the folder needs reconnecting is saved after Reconnect;
+  a refused picker shows the hint and the next output is still kept in the browser; image and video in the viewer,
   Download, Reuse settings, Refine from the gallery and Delete work.
 - Needs: S-2, S-3
 - Ticket: #34
@@ -194,7 +209,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
 ### [ ] S-8: The docs say where your work is
 - Files: `README.md`, `CLAUDE.md`, `docs/wiki/` (`getting-started`, `gallery`, `prompts`, `architecture`, `troubleshooting`),
   a note at the top of `USER_DATA_ROOT_PLAN.md` that this replaces its D-1.
-- Values: must state: which browsers can use a folder and how to choose it, per browser and per address
+- Values: must state: which browsers can use a folder and how to choose it, the Flatpak fix (D-18) and its undo, per browser and per address
   otherwise, how to back up, the 24 hours, what ComfyUI keeps.
 - Check: no page still says the gallery or prompts are on the server, except the old gallery and the CLI.
 - Needs: S-6, S-7
@@ -205,7 +220,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   `iguana-comfyui:pre-browser-gallery` first, and start from it. The gallery folder is untouched either way.
 - Check: through the HTTPS address in Chrome or Edge, an image appears in `Pictures/Iguana Studio`; on a tablet, one
   is kept in the browser; each device shows only its own; the old gallery's 6 images are offered.
-- Needs: S-8, and the PR merged
+- Needs: S-0 on Windows, S-8, and the PR merged
 - Ticket: #39
 
 ## Likely failures

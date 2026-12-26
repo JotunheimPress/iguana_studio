@@ -28,7 +28,6 @@ UI = {"mode": "generate", "values": {"f-extra": "a red cube", "g-steps": "25", "
 @pytest.fixture
 def gallery(monkeypatch, tmp_path):
     monkeypatch.setenv("JOTUNHEIM_USER_ROOT", str(tmp_path))
-    monkeypatch.setattr(server, "THUMB_DIR", tmp_path / "thumbs")
     d = userdata.ensure_gallery()
     return d
 
@@ -55,48 +54,41 @@ def test_ui_is_bounded_not_refused():
     assert len(many["values"]) == meta.UI_VALUES_MAX
 
 
-def test_write_read_delete(gallery):
+def old_record(gallery, name, rec):
+    """As the server gallery wrote them."""
+    (gallery / ".meta").mkdir(exist_ok=True)
+    (gallery / ".meta" / (name + ".json")).write_text(json.dumps(rec))
+
+
+def test_an_old_record_is_read(gallery):
     (gallery / "a.png").write_bytes(b"png")
     rec = meta.record("text2img", FIELDS, UI)
-    meta.write("a.png", rec)
-    assert (gallery / ".meta" / "a.png.json").is_file()
-    assert meta.read("a.png") == json.loads(json.dumps(rec))
-    assert meta.names() == {"a.png"}
-    assert not list((gallery / ".meta").glob("*.tmp"))
-    meta.delete("a.png")
-    assert meta.read("a.png") is None and meta.names() == set()
-    meta.delete("a.png")                                   # already gone: fine
+    old_record(gallery, "a.png", rec)
+    assert meta.read("a.png") == rec and meta.names() == {"a.png"}
+    (gallery / "a.png").unlink()
+    assert meta.read("a.png") is None                      # its output is gone
 
 
 def test_read_refuses_what_is_not_a_record(gallery):
-    assert meta.read("") is None and meta.read("nope.png") is None
     (gallery / "a.png").write_bytes(b"png")
-    assert meta.read("a.png") is None                      # an output from before this
-    (gallery / ".meta").mkdir()
-    (gallery / ".meta" / "a.png.json").write_text("not json")
-    assert meta.read("a.png") is None
-    (gallery / ".meta" / "a.png.json").write_text("[1, 2]")
-    assert meta.read("a.png") is None
-    meta.write("a.png", {"v": 1})
-    (gallery / "a.png").unlink()                           # a record whose output is gone
-    assert meta.read("a.png") is None
+    assert meta.read("a.png") is None and meta.read("") is None
+    for bad in ("not json", "[1, 2]", '{"x": "' + "y" * meta.MAX_BYTES + '"}'):
+        (gallery / ".meta").mkdir(exist_ok=True)
+        (gallery / ".meta" / "a.png.json").write_text(bad)
+        assert meta.read("a.png") is None
 
 
 def test_a_name_cannot_leave_the_folder(gallery):
-    (gallery / "a.png").write_bytes(b"png")
-    meta.write("../../a.png", {"v": 1})
-    assert (gallery / ".meta" / "a.png.json").is_file()
-    assert not (gallery.parent.parent / "a.png.json").exists()
+    (gallery.parent / "a.png").write_bytes(b"png")
+    old_record(gallery, "a.png", {"v": 1})
+    assert meta.read("../a.png") is None
 
 
-def test_gallery_flags_outputs_with_settings_and_delete_removes_them(gallery):
+def test_the_old_gallery_flags_outputs_with_settings(gallery):
     for n in ("a.png", "b.png"):
         (gallery / n).write_bytes(b"png")
-    meta.write("a.png", {"v": 1})
-    listed = {f["name"]: f["meta"] for f in server.gallery()}
-    assert listed == {"a.png": True, "b.png": False}       # .meta itself is not listed
-    server.delete_output("a.png")
-    assert not (gallery / ".meta" / "a.png.json").exists()
+    old_record(gallery, "a.png", {"v": 1})
+    assert {f["name"]: f["meta"] for f in server.gallery()} == {"a.png": True, "b.png": False}
 
 
 def test_seed_is_settled_once():

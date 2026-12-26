@@ -20,6 +20,7 @@ the Generate panel's image negative here (a box Animate doesn't even show), over
 from __future__ import annotations
 
 import js
+from pyodide.ffi import to_js
 
 from bff.studio import Studio
 from ui.common import by_id, esc, load_state, proxy, save_state
@@ -320,22 +321,19 @@ class Panels:
         by_id(f"{mode}-thumb").addEventListener("click", pick)
         by_id(f"{mode}-upload-input").addEventListener("change", proxy(lambda e: self._on_source(mode)))
 
-    def set_from_output(self, mode: str, name: str) -> None:
-        """Gallery → Refine/Edit/Animate: the source is an image already in outputs/. Kept
-        as a marker; at generate time the server copies it into temp/ (Studio.from_output)."""
-        self.sources[mode] = {"output": name}
-        img = by_id(f"{mode}-thumb")
-        img.src = "/outputs/" + str(js.encodeURIComponent(name))   # same-origin: CSP-fine
-        img.classList.remove("hidden")
-        by_id(f"{mode}-placeholder").classList.add("hidden")
-        by_id(f"{mode}-name").textContent = name
+    def set_source(self, mode: str, name: str, blob) -> None:
+        """Gallery → Refine/Edit/Animate: an image of the user's, uploaded like a picked file."""
         by_id(f"{mode}-upload-input").value = ""
+        self._use_source(mode, js.File.new(to_js([blob]), name, to_js(
+            {"type": str(blob.type)}, dict_converter=js.Object.fromEntries)))
 
     def _on_source(self, mode: str) -> None:
         files = by_id(f"{mode}-upload-input").files
         if not files.length:
             return
-        f = files.item(0)
+        self._use_source(mode, files.item(0))
+
+    def _use_source(self, mode: str, f) -> None:
         self.sources[mode] = f
         by_id(f"{mode}-name").textContent = str(f.name)
 

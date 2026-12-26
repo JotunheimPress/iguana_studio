@@ -18,16 +18,13 @@ from __future__ import annotations
 import js
 from pyodide.ffi import to_js
 
-from bff.gallery import Gallery as GalleryApi
 from ui.common import by_id, esc, proxy, settings_line, spawn
+from ui.store import StoreError, store
 
 ZOOM_STEP = 1.25
 ZOOM_MIN, ZOOM_MAX = 0.05, 16.0
-VIDEO = (".mp4", ".webm")                   # a GIF is an <img>: it animates and zooms
-
-
-def _url(name: str) -> str:
-    return "/outputs/" + str(js.encodeURIComponent(name))
+VIDEO = (".mp4",)                           # a GIF is an <img>: it animates and zooms
+TAB_SECONDS = 60                            # how long a new tab has to load its file
 
 
 def _is_video(name: str) -> bool:
@@ -48,7 +45,7 @@ def viewer_html() -> str:
     zoom = (_btn("zoom-out", "−", "Zoom out (−)") + '<span class="iv-zoom" id="iv-zoom">100%</span>'
             + _btn("zoom-in", "+", "Zoom in (+)") + _btn("fit", "Fit", "Fit to window (0)", "iv-text")
             + _btn("actual", "1:1", "Actual size (1)", "iv-text"))
-    acts = ('<a class="iv-btn iv-text" id="iv-download" data-act="download" title="Download">↓ Download</a>'
+    acts = (_btn("download", "↓ Download", "Download", "iv-text")
             + _btn("refine", "✎ Refine", "Refine this image", "iv-text iv-img-only")
             + _btn("edit", "✦ Edit", "Edit this image", "iv-text iv-img-only")
             + _btn("animate", "▷ Animate", "Animate this image", "iv-text iv-img-only")
@@ -68,10 +65,12 @@ def viewer_html() -> str:
 
 
 class Viewer:
-    def __init__(self, items, on_send, on_delete, on_reuse) -> None:
+    def __init__(self, items, on_send, on_delete, on_reuse, on_download) -> None:
         """`items()` → the gallery's list; `on_send(act, name)`; `on_delete(name)` (confirms);
         `on_reuse(name)` puts the output's saved settings back (it closes the viewer)."""
         self.items, self.on_send, self.on_delete, self.on_reuse = items, on_send, on_delete, on_reuse
+        self.on_download = on_download
+        self.urls: dict[str, str] = {}                      # object URLs: this item and its neighbours
         self.index = 0
         self.name = ""
         self.media = None
@@ -120,6 +119,8 @@ class Viewer:
         if self.media is not None:
             self.media.remove()                             # stops a playing video
             self.media = None
+        self._keep([])
+        self.name = ""
 
     def step(self, delta: int) -> None:
         n = len(self.items())
@@ -141,6 +142,41 @@ class Viewer:
         else:
             self.go(self.index)
 
+    def sync(self) -> None:
+        """The gallery's list was read again: stay on the same item, wherever it is now."""
+        if not self.is_open:
+            return
+        names = [str(it.get("name")) for it in self.items()]
+        if self.name in names:
+            self.index = names.index(self.name)
+            by_id("iv-count").textContent = f"{self.index + 1} / {len(names)}"
+        elif names:
+            self.go(self.index)                             # it was deleted outside the page
+        else:
+            self.close()
+
+    # --- files --------------------------------------------------------------------------
+    async def _url(self, name: str) -> str:
+        if name not in self.urls:
+            url = await store.url(name)
+            if name in self.urls or not self.is_open:       # asked for twice, or closed meanwhile
+                store.release(url)
+            else:
+                self.urls[name] = url
+        return self.urls.get(name, "")
+
+    def _keep(self, names: list[str]) -> None:
+        for name in [n for n in self.urls if n not in names]:
+            store.release(self.urls.pop(name))
+
+    async def _open_tab(self, name: str) -> None:
+        try:
+            url = await store.url(name)
+        except StoreError:
+            return
+        js.window.open(url, "_blank", "noopener")
+        js.setTimeout(proxy(lambda: store.release(url)), TAB_SECONDS * 1000)
+
     def _show(self) -> None:
         items = self.items()
         if not items:
@@ -149,13 +185,10 @@ class Viewer:
         self.index = max(0, min(self.index, len(items) - 1))
         self.name = name = str(items[self.index].get("name"))
         video = _is_video(name)
-        url = _url(name)
         by_id("iv-count").textContent = f"{self.index + 1} / {len(items)}"
         by_id("iv-name").textContent = name
         by_id("iv-name").title = name
         by_id("iv-dims").textContent = ""
-        dl = by_id("iv-download")
-        dl.href, dl.download = url, name
         self.el.classList.toggle("iv-video", video)
         # Saved settings: the Reuse button, and a line under the image (fetched per item).
         has_meta = bool(items[self.index].get("meta"))
@@ -181,16 +214,40 @@ class Viewer:
         media.className = "iv-media"
         media.addEventListener("error", self._error_proxy)
         self.media = media
-        media.src = url
         self.stage.appendChild(media)
-        self._preload(items)
+        spawn(self._load(media, name, items), "viewer file")
+
+    async def _load(self, media, name: str, items) -> None:
+        n = len(items)
+        near = [str(items[(self.index + d) % n].get("name")) for d in (1, -1)]
+        try:
+            url = await self._url(name)
+        except StoreError:
+            url = ""
+        if self.media is None or media != self.media:       # moved on meanwhile
+            return
+        if not url:
+            self._cannot_load()
+            return
+        media.src = url
+        # Both neighbours decoded ahead, so that ← → feel instant. The rest is let go.
+        self._keep([name, *near])
+        for other in near:
+            if other != name and not _is_video(other):
+                try:
+                    js.Image.new().src = await self._url(other)
+                except StoreError:
+                    pass
 
     async def _load_info(self, name: str) -> None:
-        r = await GalleryApi().meta_async(name)
-        if self.is_open and self.name == name and isinstance(r, dict) and r.get("ok"):
+        try:
+            meta = await store.meta(name)
+        except StoreError:
+            return
+        if self.is_open and self.name == name and meta:
             info = by_id("iv-info")
-            info.textContent = settings_line(r.get("meta"))
-            info.title = str(((r.get("meta") or {}).get("settings") or {}).get("prompt") or "")
+            info.textContent = settings_line(meta)
+            info.title = str((meta.get("settings") or {}).get("prompt") or "")
 
     def _loaded(self, ev) -> None:
         media = ev.target
@@ -207,17 +264,11 @@ class Viewer:
 
     def _failed(self, ev) -> None:
         if self.media is not None and ev.target == self.media:
-            self.stage.classList.remove("loading")
-            by_id("iv-dims").textContent = "could not load"
+            self._cannot_load()
 
-    def _preload(self, items) -> None:
-        """Warm the browser cache for both neighbours so ← → feel instant."""
-        n = len(items)
-        for d in (1, -1):
-            if n > 1:
-                other = str(items[(self.index + d) % n].get("name"))
-                if not _is_video(other):
-                    js.Image.new().src = _url(other)
+    def _cannot_load(self) -> None:
+        self.stage.classList.remove("loading")
+        by_id("iv-dims").textContent = "could not load"
 
     # --- zoom / pan ---------------------------------------------------------------------
     def _fit_scale(self) -> float:
@@ -304,11 +355,8 @@ class Viewer:
         el = ev.target.closest("[data-act]")
         if not el:
             return
-        act = str(el.getAttribute("data-act"))
-        if act == "download":
-            return                                          # the <a download> does it
         ev.preventDefault()
-        self._do(act)
+        self._do(str(el.getAttribute("data-act")))
 
     def _do(self, act: str) -> None:
         name = self.name
@@ -325,7 +373,9 @@ class Viewer:
         elif act == "actual":
             self.actual()
         elif act == "tab":
-            js.window.open(_url(name), "_blank", "noopener")
+            spawn(self._open_tab(name), "open in a tab")
+        elif act == "download":
+            self.on_download(name)
         elif act in ("refine", "edit", "animate") and not _is_video(name):
             self.close()
             self.on_send(act, name)

@@ -198,6 +198,11 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; }
 .output-meta { width: 0; min-width: 100%; padding: 6px 9px; background: var(--surface); color: var(--muted);
   font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 
+.output-warn { width: 0; min-width: 100%; box-sizing: border-box; padding: 8px 9px; background: rgba(224,85,85,.12); color: var(--text);
+  font-size: 12px; line-height: 1.45; }
+.output-warn[hidden] { display: none; }
+.output-warn a { display: table; margin-top: 6px; }
+
 .lora-row { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 7px 8px; margin-bottom: 6px; }
 .lora-row-top { display: flex; align-items: center; gap: 6px; }
 .lora-ord { flex: 0 0 auto; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -249,7 +254,16 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; }
 .gallery-header:hover { background: rgba(255,255,255,.02); }
 .gallery-title { font-size: 13px; font-weight: 600; }
 .gallery-count { font-size: 11px; color: var(--muted); }
-.gallery-toggle-icon { margin-left: auto; color: var(--muted); transition: transform .2s; font-size: 12px; }
+.gallery-place { margin-left: auto; font-size: 11px; color: var(--muted); }
+.btn-notice { padding: 3px 10px; background: transparent; color: var(--accent2); border: 1px solid var(--border);
+  border-radius: var(--radius); font: inherit; font-size: 12px; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.btn-notice:hover { border-color: var(--accent); }
+.btn-notice[hidden] { display: none; }
+.store-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; flex-shrink: 0;
+  background: var(--surface2); border-top: 1px solid var(--border); font-size: 12px; line-height: 1.45; }
+.store-notice[hidden] { display: none; }
+.store-notice code { padding: 3px 7px; background: var(--bg, #0f0f13); border-radius: 4px; font-size: 11px; user-select: all; overflow-wrap: anywhere; }
+.gallery-toggle-icon { color: var(--muted); transition: transform .2s; font-size: 12px; }
 .gallery-toggle-icon.open { transform: rotate(180deg); }
 .gallery-grid { display: none; padding: 10px 16px 14px; overflow-y: auto; overflow-x: clip; flex: 1; min-height: 0;
   scrollbar-width: thin; scrollbar-color: var(--border) transparent; }

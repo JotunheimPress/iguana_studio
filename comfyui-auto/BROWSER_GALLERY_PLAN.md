@@ -148,7 +148,7 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
 - Done 2026-12-26: tests/browser.py → 30 checks pass, three runs in a row; pytest tests → 299 passed. Listing
   1,000 items: 10 ms in the browser, 170 ms then 55 ms in a folder. `ui/store.py` is first exercised in S-4.
 
-### [ ] S-4: Results and the gallery come from the store
+### [x] S-4: Results and the gallery come from the store
 - Files: `iguana.py`, `ui/jobs.py`, `ui/gallery.py`, `ui/viewer.py`, `ui/panels.py`; `bff/gallery.py`,
   `server.py` and `services/meta.py` lose what is no longer called; `tests/smoke.py`, `test_meta.py`,
   `test_userdata.py`.
@@ -176,6 +176,9 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   Download, Reuse settings, Refine from the gallery and Delete work.
 - Needs: S-2, S-3
 - Ticket: #34
+- Done 2026-12-26: `tests/browser.py` → PASS, 0 failed (the store and the whole page, with a stand-in for ComfyUI);
+  `pytest tests` → 298 passed; `tests/smoke.py` → PASS with a generated image against the stand-in, and read-only
+  against the real ComfyUI. No image was made on the GPU with this page yet (S-7's check by hand).
 
 ### [ ] S-5: Saved prompts are kept in the store
 - Files: `ui/sidebar.py`; `bff/prompts.py` and the write functions in `server.py` go.
@@ -263,3 +266,13 @@ keeping running jobs across a restart (IG-001), and removing old files from Comf
   collected twice, an import run twice and a move that was cut off, with one rule. (Claude)
 - **D-24: The store checks a prompt's limits,** since the server no longer sees prompts. A `prompts.json` that
   can't be read is never overwritten; saving reports it instead. (Claude)
+- **D-25: What could not be saved is tried again by itself** when something is deleted or the folder is back, so the
+  message says "or delete some items" without "and reload". A full folder says "The drive your folder is on is out
+  of space". (Claude)
+- **D-26: An entry in `iguana.jobs` also has `seen`,** the last sign of life of the tab following the job. Every tab
+  looks every 10 s and takes up a job that has been quiet for 15 s, so two tabs don't follow the same one and a
+  closed tab's job needs no reload. Cost if wrong: a job collected twice, which D-23 makes harmless. (Claude)
+- **D-27: A folder that is gone or waits for permission can be given up** with "Use this browser instead", which
+  leaves the folder and its files alone. Without it, someone who deleted the folder could only pick another. (Claude)
+- **D-28: The server's thumbnails and Pillow are gone,** as is `bff/gallery.py`. The server can still list and
+  serve the old gallery and read its settings, for S-6. (Claude)

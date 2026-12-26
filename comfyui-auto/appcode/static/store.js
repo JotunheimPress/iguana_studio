@@ -246,11 +246,20 @@ const store = window.iguanaStore = {
     try { picked = await window.showDirectoryPicker({ id: "iguana-studio", mode: "readwrite", startIn: "pictures" }); }
     catch (e) { if (e?.name === "AbortError") return false; throw wrap(e); }
     try {
-      const dir = picked.name === NAME ? picked : await picked.getDirectoryHandle(NAME, { create: true });
+      const inside = picked.name !== NAME;
+      const dir = inside ? await picked.getDirectoryHandle(NAME, { create: true }) : picked;
       await put("config", "folder", dir);
+      await put("config", "label", inside ? `${picked.name}/${NAME}` : NAME);
     } catch (e) { throw wrap(e); }
     await (ready = look()); changed();
     return place === "folder";
+  },
+  /** What to call the folder ("Pictures/Iguana Studio"), or "" when none was chosen. */
+  async label() { await ready; return folder ? await get("config", "label").catch(() => null) || NAME : ""; },
+  /** Back to browser storage. The folder and what is in it stay as they are. */
+  async forgetFolder() {
+    await tx(["config"], "readwrite", t => { t.objectStore("config").delete("folder"); }).catch(e => { throw wrap(e); });
+    await (ready = look()); changed();
   },
   /** Asks for the folder's permission again (needs a click). */
   async reconnect() {

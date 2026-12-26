@@ -22,15 +22,12 @@ def server(root, tmp_path, monkeypatch):
     import server as s
 
     monkeypatch.setattr(s, "DATA_DIR", tmp_path / "data")
-    monkeypatch.setattr(s, "THUMB_DIR", tmp_path / "data" / "thumbs")
     return s
 
 
-def _png(path: Path, size=(600, 400)):
-    from PIL import Image
-
+def _png(path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", size, (200, 30, 30)).save(path)
+    path.write_bytes(b"\x89PNG")
 
 
 def test_variable_wins(root):
@@ -61,21 +58,11 @@ def test_ensure_gallery_creates_it(root):
     assert d.is_dir() and d == root / "iguana_studio" / "gallery"
 
 
-def test_saved_files_are_listed_served_and_thumbed(server, root, tmp_path):
+def test_saved_files_are_listed_and_served(server, root):
     _png(userdata.ensure_gallery() / "text2img_00001_.png")
     assert [f["name"] for f in server.gallery()] == ["text2img_00001_.png"]
     assert str(server.get_output("text2img_00001_.png").path) == str(
         root / "iguana_studio" / "gallery" / "text2img_00001_.png")
-    t = server.thumb_path("text2img_00001_.png")
-    assert t.parent == tmp_path / "data" / "thumbs"
-    assert not (root / "iguana_studio" / "gallery" / ".thumbs").exists()
-
-
-def test_delete_removes_file_and_thumb(server):
-    _png(userdata.ensure_gallery() / "a.png")
-    t = server.thumb_path("a.png")
-    assert server.delete_output("a.png") == {"deleted": "a.png"}
-    assert not (userdata.gallery_dir() / "a.png").exists() and not t.exists()
 
 
 def test_names_cannot_leave_the_gallery(server, root):
@@ -83,11 +70,10 @@ def test_names_cannot_leave_the_gallery(server, root):
     userdata.ensure_gallery()
     from fastapi import HTTPException
 
-    with pytest.raises(HTTPException):
-        server.get_output("../../secret.png")
-    with pytest.raises(HTTPException):
-        server.delete_output("../../secret.png")
-    assert (root / "secret.png").exists()
+    (userdata.gallery_dir() / "notes.txt").write_text("x")
+    for name in ("../../secret.png", "notes.txt", "", "."):
+        with pytest.raises(HTTPException):
+            server.get_output(name)
 
 
 def test_a_job_leaves_the_gallery_folder_alone(root, monkeypatch):

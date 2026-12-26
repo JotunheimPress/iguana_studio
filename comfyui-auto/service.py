@@ -62,29 +62,6 @@ def upload_path(upload_id: str) -> Path | None:
     return p if p.is_file() else None
 
 
-def upload_from_output(name: str) -> str | None:
-    """Copy the gallery's <name> into temp/ as an upload id, or None if it isn't a usable image.
-
-    "Send to Refine/Edit/Animate" from the gallery uses this, so a job never reads
-    the gallery directly: jobs DELETE their source when they finish, and that must be a copy.
-    The name is reduced to a basename and must be an image already in the gallery.
-    """
-    import shutil
-
-    import userdata
-
-    if not name or name != Path(name).name:
-        return None
-    src = userdata.gallery_dir() / name
-    suffix = src.suffix.lower()
-    if suffix not in (".png", ".jpg", ".jpeg", ".webp") or not src.is_file():
-        return None
-    _sweep_uploads()
-    upload_id = f"up-{uuid.uuid4().hex}{suffix}"
-    shutil.copyfile(src, TEMP_DIR / upload_id)
-    return upload_id
-
-
 def _sweep_uploads() -> None:
     now = time.time()
     for p in TEMP_DIR.glob("up-*"):
@@ -152,6 +129,16 @@ class BlobPolicy:
         return key, new.encode("latin-1")
 
 
+class Fresh(StaticFiles):
+    """Static files the browser checks on every load (a 304 when nothing changed): an old
+    store.js under a new page would be hard to tell from a bug."""
+
+    def file_response(self, *args, **kwargs):
+        resp = super().file_response(*args, **kwargs)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 def build_app():
     app = create_app(PytinctureConfig(
         modules_path=str(APPCODE),
@@ -165,8 +152,8 @@ def build_app():
         max_request_body_bytes=48 * 1024 * 1024,
     ))
 
-    # The page's stylesheet.
-    app.mount("/istatic", StaticFiles(directory=str(APPCODE / "static")), name="istatic")
+    # The page's stylesheet and the store's JavaScript.
+    app.mount("/istatic", Fresh(directory=str(APPCODE / "static")), name="istatic")
 
     extra = []
 
@@ -214,12 +201,6 @@ def build_app():
 
 
 app = BlobPolicy(build_app())
-
-# Fill in any missing gallery thumbnails once, in the background (server.warm_thumbs).
-import threading  # noqa: E402
-
-threading.Thread(target=classic.warm_thumbs, name="warm-thumbs", daemon=True).start()
-
 
 if __name__ == "__main__":
     import uvicorn

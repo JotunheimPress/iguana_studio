@@ -1,9 +1,5 @@
-"""What each output was made with: ``<gallery>/.meta/<file>.json``, one per output.
-
-Written when a job finishes, read by "Reuse settings" and the viewer's settings line,
-deleted with its output. It sits in the user's gallery folder, not in ``data/`` with the
-thumbnails: a thumbnail can be made again, the settings of an image cannot. ``.meta`` is a
-folder, and the gallery lists files only, so it never shows up as an output.
+"""What an output was made with: its settings record, held with the job's outputs until the
+browser has saved both (services/held.py). It is what "Reuse settings" puts back.
 
 A record::
 
@@ -13,11 +9,13 @@ A record::
 
 ``ui`` is the page's own control values. The page decides which ids exist, as it does for
 saved prompts; the server only bounds sizes and shapes (`clean_ui`).
+
+The old server gallery kept each one as ``<gallery>/.meta/<file>.json``. `read` and `names` are for
+copying that gallery into a browser; nothing writes there any more.
 """
 from __future__ import annotations
 
 import json
-import threading
 import time
 from pathlib import Path
 
@@ -81,15 +79,6 @@ def _file(name: str) -> Path:
     return _dir() / (Path(name).name + ".json")
 
 
-def write(name: str, rec: dict) -> None:
-    d = _dir()
-    d.mkdir(parents=True, exist_ok=True)
-    dst = _file(name)
-    tmp = dst.with_name(f"{dst.name}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(dst)
-
-
 def read(name: str) -> dict | None:
     """The record for an output still in the gallery, or None."""
     if not name or not (userdata.gallery_dir() / Path(name).name).is_file():
@@ -102,10 +91,6 @@ def read(name: str) -> dict | None:
     except (OSError, ValueError):
         return None
     return rec if isinstance(rec, dict) else None
-
-
-def delete(name: str) -> None:
-    _file(name).unlink(missing_ok=True)
 
 
 def names() -> set[str]:

@@ -90,6 +90,13 @@ class Store:
     async def choose_folder(self) -> bool:
         return bool(await _do(self._s.chooseFolder()))
 
+    async def label(self) -> str:
+        """"Pictures/Iguana Studio", or "" when no folder was chosen."""
+        return str(await _do(self._s.label()) or "")
+
+    async def forget_folder(self) -> None:
+        await _do(self._s.forgetFolder())
+
     async def reconnect(self) -> bool:
         return bool(await _do(self._s.reconnect()))
 

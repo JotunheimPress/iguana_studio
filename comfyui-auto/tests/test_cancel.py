@@ -36,7 +36,7 @@ class FakeComfy:
             raise self.cancel_error
         self.cancelled.append(prompt_id)
 
-    def run_workflow(self, workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None):
+    def run_workflow(self, workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None, discard=None):
         assert self.queue.wait(5)
         if should_stop():
             raise client.Cancelled("not queued")
@@ -101,7 +101,7 @@ def test_cancel_lands_as_the_job_is_queued(comfy, monkeypatch):
     must cancel the job that got through."""
     real, ids = comfy.run_workflow, []
 
-    def run(workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None):
+    def run(workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None, discard=None):
         def queued(pid):
             jobs.JOBS[ids[0]]["cancel"] = True
             on_queued(pid)
@@ -154,7 +154,7 @@ def test_unknown_job():
 
 def test_an_error_after_a_cancel_is_a_cancel(comfy, monkeypatch):
     """An interrupted run can come back from ComfyUI as a failed workflow."""
-    def run(workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None):
+    def run(workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None, discard=None):
         on_queued("p-1")
         while not should_stop():
             time.sleep(0.01)

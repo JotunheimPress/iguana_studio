@@ -218,6 +218,8 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   image, one Refine and one video leave no new file in `ComfyUI/input` or `ComfyUI/output`.
 - Needs: S-4
 - Ticket: #37
+- Built 2026-12-26, not ticked: `pytest tests` → 305 passed (every workflow, the video's deletion, the mount),
+  `tests/browser.py` → PASS. The check by hand on the GPU is still to do.
 
 ### [ ] S-8: The docs say where your work is
 - Files: `README.md`, `CLAUDE.md`, `docs/wiki/` (`getting-started`, `gallery`, `prompts`, `architecture`, `troubleshooting`),
@@ -287,3 +289,8 @@ keeping running jobs across a restart (IG-001), and removing old files from Comf
 - **D-30: What was copied from the server is remembered by name in this browser** (`localStorage` `iguana.legacy`), so
   something copied and then deleted is not offered again. (Claude)
 - **D-31: The page side is its own module, `ui/transfer.py`,** not part of `ui/gallery.py`. (Claude)
+- **D-32: The finished graph is rewritten in one place** (`workflows/scratch.py`), as `lora.py` does, so no builder
+  changes. Sources go to ComfyUI's temp folder from the command line too. (Claude)
+- **D-33: A video is saved under its job's id** (`iguana/<job id>`). ComfyUI skips a save it has already done with the same
+  inputs and reports the old file, which would be the deleted one. Only a file with the job's own id is
+  ever deleted, also when a cancelled job finished anyway. (Claude)

@@ -35,6 +35,7 @@ def env(tmp_path):
     fake.write_text(FAKE_PODMAN)
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     root = tmp_path / "jp"
+    os.environ.pop("COMFYUI_STATE", None)
     e = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(tmp_path / "home"),
          "JOTUNHEIM_USER_ROOT": str(root), "FAKE_LOG": str(tmp_path / "run.args")}
     return app, root, e, tmp_path / "run.args"
@@ -56,6 +57,20 @@ def test_mounts_the_root_and_passes_the_variable(env):
     assert root.is_dir()
     assert not (root / "iguana_studio").exists()        # the gallery is the app's to make
     assert not (app / "outputs").exists()
+
+
+def test_mounts_only_comfyuis_iguana_folder(env, tmp_path):
+    app, _root, e, log = env
+    assert run(app, e).returncode == 0                  # no ComfyUI here: no mount, and it still starts
+    assert "comfy-videos" not in log.read_text()
+    state = tmp_path / "state"
+    (state / "output").mkdir(parents=True)
+    r = run(app, {**e, "COMFYUI_STATE": str(state)})
+    assert r.returncode == 0, r.stderr
+    args = log.read_text().splitlines()
+    assert f"{state}/output/iguana:/comfy-videos:z" in args and "IGUANA_COMFY_VIDEOS=/comfy-videos" in args
+    assert not any(a.startswith(f"{state}/output:") for a in args)
+    assert (state / "output" / "iguana").is_dir()
 
 
 def test_default_root_is_home(env):

@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Optional
 
 import client
-from services import held
-from workflows import text2img, img2img, video, pulid, kontext
+from services import held, leftovers
+from workflows import text2img, img2img, video, pulid, kontext, scratch
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -48,7 +48,7 @@ PHASES = {
     "Wan22ImageToVideoLatent": "preparing frames",
     "KSampler": "sampling", "SamplerCustom": "sampling",
     "VAEDecode": "decoding", "CreateVideo": "encoding video",
-    "SaveVideo": "saving", "SaveImage": "saving",
+    "SaveVideo": "saving", "SaveImage": "saving", "PreviewImage": "saving",
 }
 
 # ── background job runner ────────────────────────────────────────────────────
@@ -80,6 +80,7 @@ def _run(
             workflow = kontext.build(image_path=image_path, **params)
         else:
             raise ValueError(f"Unknown task: {task}")
+        workflow = scratch.apply(workflow, job_id)
 
         def on_queued(prompt_id):
             # Under the lock cancel() uses, so a cancel that arrived before ComfyUI had
@@ -114,7 +115,8 @@ def _run(
         paths = client.run_workflow(workflow, save_dir=held.open_folder(job_id), timeout=timeout,
                                     on_progress=on_progress, on_queued=on_queued,
                                     should_stop=lambda: bool(job.get("cancel")),
-                                    rename=held.namer(task))
+                                    rename=held.namer(task),
+                                    discard=lambda item: leftovers.discard(item, job_id))
         # Held for the page that asked, until it has saved them (services/held.py).
         job.update(files=held.finish(job_id, paths, record), meta=record)
         job["status"] = "done"                          # last: a reader sees it with its files

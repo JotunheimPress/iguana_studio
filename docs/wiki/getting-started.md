@@ -45,7 +45,7 @@ The container is called `iguana`, joins `ai-net` and reaches ComfyUI at `comfyui
 
 ## The first start
 
-Open `http://localhost:7862`. The top bar shows whether ComfyUI answers. Pick **Generate**,
+Open `http://localhost:7862`. The top bar shows whether ComfyUI answers and how much GPU memory is free. Pick **Generate**,
 choose a checkpoint, type a prompt and press **Generate**: progress shows as a bar with the
 current step and an estimate of the time left, and the result appears under it and in the
 gallery.

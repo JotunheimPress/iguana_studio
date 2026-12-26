@@ -130,6 +130,22 @@ async def reuse_checks(pg, problems: list[str]) -> None:
     await pg.fill("#g-seed", "-1")
 
 
+async def vram_checks(pg, problems: list[str]) -> None:
+    """The top bar's memory readout and the Free memory button."""
+    label = await pg.text_content("#status-label")
+    if label.startswith("ComfyUI connected"):
+        try:
+            await pg.wait_for_function(
+                r"/^ComfyUI connected · \d+\.\d GB free of \d+\.\d$/.test("
+                "document.getElementById('status-label').textContent)", timeout=15_000)
+        except Exception:  # noqa: BLE001
+            problems.append(f"memory readout missing: {await pg.text_content('#status-label')!r}")
+        if await pg.is_hidden("#free-btn"):
+            problems.append("Free memory button hidden while ComfyUI reports memory")
+    else:
+        print("ComfyUI is offline: the memory readout is not checked")
+
+
 async def main() -> int:
     SHOTS.mkdir(exist_ok=True)
     problems: list[str] = []
@@ -178,6 +194,8 @@ async def main() -> int:
                 problems.append("item menu did not close on Escape")
             await viewer_checks(pg, problems)
         await pg.click("#gallery-header")
+
+        await vram_checks(pg, problems)
 
         if os.environ.get("SMOKE_GENERATE"):
             await pg.select_option("#g-checkpoint", "flux1-schnell-Q4_K_S.gguf")

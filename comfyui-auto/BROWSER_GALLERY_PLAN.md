@@ -236,13 +236,15 @@ None. Q-1 became D-16 and Q-2 became D-17 (user, 2026-12-26).
   still described as on the server. Added a check of the page over plain `http://`, as other devices open it:
   `tests/browser.py` → PASS, 0 failed; `pytest tests` → 305 passed.
 
-### [ ] S-9: Installed on this machine (changes a running service: ask first)
+### [x] S-9: Installed on this machine (changes a running service: ask first)
 - Rebuild and restart the `iguana` container. A running job is lost. Undo: tag the current image
   `iguana-comfyui:pre-browser-gallery` first, and start from it. The gallery folder is untouched either way.
 - Check: through the HTTPS address in Chrome or Edge, an image appears in `Pictures/Iguana Studio`; on a tablet, one
   is kept in the browser; each device shows only its own; the old gallery's 6 images are offered.
 - Needs: S-8, and the PR merged
 - Ticket: #39
+- Done 2026-12-26: installed from e932df9; `tests/smoke.py` → PASS on the live app, and the old gallery's 6 files unchanged. The
+  user tried it over the HTTPS address: "it works". A tablet was not reported on separately.
 
 ## Likely failures
 

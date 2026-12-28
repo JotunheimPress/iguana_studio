@@ -99,7 +99,7 @@ def allow_blobs(policy: str) -> str | None:
 
 
 class BlobPolicy:
-    """Applies allow_blobs to every response. pytincture 1.0.0 has no setting for it. Wrapped
+    """Applies allow_blobs to every response. pytincture has no setting for it (as of 1.2.1). Wrapped
     around the app rather than added to it, so it sees the header pytincture sets."""
 
     def __init__(self, app):

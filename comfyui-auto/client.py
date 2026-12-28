@@ -84,6 +84,10 @@ def queue_prompt(workflow: dict, client_id: str | None = None) -> str:
     return resp.json()["prompt_id"]
 
 
+class Stalled(TimeoutError):
+    """ComfyUI started the job and then gave no sign of life for too long."""
+
+
 def cancel(prompt_id: str) -> None:
     """Stop one job, wherever it is: waiting in ComfyUI's queue, or running.
 
@@ -170,7 +174,7 @@ def download_outputs(result: dict, save_dir: str | Path = "outputs", rename=None
 
 
 def _watch_progress(workflow: dict, timeout: int, on_progress, on_queued=None,
-                    should_stop=None) -> str:
+                    should_stop=None, stall: float | None = None) -> str:
     """Queue a workflow over a websocket subscription and report progress until it ends.
 
     ComfyUI exposes step-level progress *only* over the websocket — `/api/jobs/{id}`
@@ -185,6 +189,10 @@ def _watch_progress(workflow: dict, timeout: int, on_progress, on_queued=None,
     phase. Sampling is the bulk of a video job but not all of it: the model load happens
     before the first step and the VAE decode plus mp4 mux after the last, which is why the
     phase is reported separately instead of pretending the step bar covers the whole run.
+
+    `stall` is how many seconds a job may run without a message about it (a step, the next
+    node) before this raises Stalled. Waiting behind other jobs doesn't count: the clock starts
+    with the first message, which ComfyUI sends when it starts the job.
     """
     import websocket                                   # websocket-client, sync by design
 
@@ -211,10 +219,13 @@ def _watch_progress(workflow: dict, timeout: int, on_progress, on_queued=None,
 
     try:
         deadline = time.time() + timeout
+        alive = None                                    # when ComfyUI last said something of this job
         ws.settimeout(1)                                # also how soon a cancel is noticed
         while time.time() < deadline:
             if should_stop is not None and should_stop():
                 raise Cancelled(prompt_id)
+            if stall and alive is not None and time.time() - alive > stall:
+                raise Stalled(f"Job {prompt_id} made no progress for {stall:.0f}s")
             try:
                 raw = ws.recv()
             except websocket.WebSocketTimeoutException:
@@ -227,6 +238,8 @@ def _watch_progress(workflow: dict, timeout: int, on_progress, on_queued=None,
             # (e.g. queue status) are global and harmless to ignore.
             if data.get("prompt_id") not in (None, prompt_id):
                 continue
+            if data.get("prompt_id") == prompt_id:
+                alive = time.time()
             if kind == "progress":
                 report(data.get("value"), data.get("max"), data.get("node"))
             elif kind == "executing":
@@ -271,6 +284,7 @@ def run_workflow(
     should_stop=None,
     rename=None,
     discard=None,
+    stall: float | None = None,
 ) -> list[Path]:
     """Queue a workflow, wait for it, download results. Returns saved file paths.
 
@@ -283,6 +297,8 @@ def run_workflow(
     `should_stop()` is asked while waiting; when it says yes this raises Cancelled, and
     nothing is downloaded even if the job finished in the meantime. `rename` and `discard` as
     in `download_outputs`; a cancelled job that finished anyway has its files discarded too.
+    `stall` as in `_watch_progress`; only the websocket can tell, so polling has just `timeout`.
+    After a TimeoutError (Stalled is one) ComfyUI still has the job: the caller cancels it.
     """
     if not is_running():
         raise ConnectionError(
@@ -293,7 +309,7 @@ def run_workflow(
     prompt_id = None
     if on_progress is not None:
         try:
-            prompt_id = _watch_progress(workflow, timeout, on_progress, on_queued, should_stop)
+            prompt_id = _watch_progress(workflow, timeout, on_progress, on_queued, should_stop, stall)
         except (TimeoutError, RuntimeError, Cancelled):
             raise
         except Exception as e:                          # noqa: BLE001 - degrade, don't fail

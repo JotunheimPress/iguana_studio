@@ -9,6 +9,7 @@ ever writes whole values into its dict, so readers on other threads never see a 
 """
 from __future__ import annotations
 
+import os
 import random
 import time
 import threading
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Optional
 
 import client
-from services import held, leftovers
+from services import held, joblog, leftovers
 from workflows import text2img, img2img, video, pulid, kontext, scratch
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -27,6 +28,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # threw the result away. Video tasks get their own budget.
 VIDEO_TIMEOUT = 1800
 VIDEO_TASKS = {"img2vid", "video"}
+
+# A job that hangs the graphics card says nothing more and never ends, and every app on the card waits
+# or fails with it (2026-12-28: 33 minutes, until someone cancelled it by hand). A whole video of the usual size takes
+# about 4 minutes, so this long without a step or a new phase means it isn't coming. 0 turns it off.
+STALL_SECONDS = float(os.environ.get("IGUANA_STALL_SECONDS") or 600)
 
 # ComfyUI names the running node; the browser wants a phase. Keyed by class_type, which
 # the workflow dict already carries, so this works for every task without each builder
@@ -60,9 +66,12 @@ def _run(
     image_path: Optional[Path] = None,
     image_paths: Optional[list[Path]] = None,
     record: Optional[dict] = None,
+    by: str = "",
 ):
     job = JOBS[job_id]
     job["status"] = "running"
+    began, sizes = time.time(), dict(params)
+    joblog.note("started", job_id, task, by, sizes)
     try:
         if job.get("cancel"):
             raise client.Cancelled("before it was queued")
@@ -116,7 +125,8 @@ def _run(
                                     on_progress=on_progress, on_queued=on_queued,
                                     should_stop=lambda: bool(job.get("cancel")),
                                     rename=held.namer(task),
-                                    discard=lambda item: leftovers.discard(item, job_id))
+                                    discard=lambda item: leftovers.discard(item, job_id),
+                                    stall=STALL_SECONDS)
         # Held for the page that asked, until it has saved them (services/held.py).
         job.update(files=held.finish(job_id, paths, record), meta=record)
         job["status"] = "done"                          # last: a reader sees it with its files
@@ -126,9 +136,13 @@ def _run(
         # run can also surface as a failed workflow.
         if job.get("cancel") or isinstance(e, client.Cancelled):
             job.update(status="cancelled", message="", phase="cancelled", progress=None)
+        elif isinstance(e, TimeoutError):
+            job.update(status="error", message=_give_up(job, e))
         else:
             job.update(status="error", message=str(e))
     finally:
+        stopped = {"stopped": job["gave_up"]} if job.get("gave_up") else {}
+        joblog.note(job["status"], job_id, task, by, seconds=round(time.time() - began), **stopped)
         if image_path and image_path.exists():
             image_path.unlink(missing_ok=True)
         for p in (image_paths or []):
@@ -136,6 +150,22 @@ def _run(
                 p.unlink(missing_ok=True)
 
 
+
+
+def _give_up(job: dict, why: TimeoutError) -> str:
+    """Nobody waits for this job any more: ComfyUI must let go of it too, or it keeps the
+    graphics card from everyone else. Returns what the page says."""
+    stalled = isinstance(why, client.Stalled)
+    job["gave_up"] = "no progress" if stalled else "took too long"
+    said = (f"No progress for {STALL_SECONDS / 60:.0f} minutes, so this job was stopped. Try a smaller size, fewer "
+            "frames or fewer steps." if stalled else "This job took too long and was stopped.")
+    try:
+        if job.get("prompt_id"):
+            client.cancel(job["prompt_id"])
+    except Exception as e:                              # noqa: BLE001
+        return (said.replace("was stopped", "was given up")
+                + f" ComfyUI did not take the cancel and may still be working on it: {e}")
+    return said
 
 
 JOBS: dict[str, dict] = {}
@@ -151,9 +181,11 @@ def new_id() -> str:
 
 
 def start(job_id: str, task: str, params: dict, image_path: Optional[Path] = None,
-          image_paths: Optional[list[Path]] = None, record: Optional[dict] = None) -> None:
-    """`record` (services.meta) is held with the outputs when the job finishes."""
-    threading.Thread(target=_run, args=(job_id, task, params, image_path, image_paths, record),
+          image_paths: Optional[list[Path]] = None, record: Optional[dict] = None,
+          by: str = "") -> None:
+    """`record` (services.meta) is held with the outputs when the job finishes. `by` is who asked
+    (services.who), for the job log only."""
+    threading.Thread(target=_run, args=(job_id, task, params, image_path, image_paths, record, by),
                      daemon=True).start()
 
 
@@ -283,7 +315,7 @@ def view(job_id: str) -> dict:
         return {"status": "done", "files": rec["files"], "meta": rec.get("meta"), "message": "",
                 "phase": "done", "progress": None, "cancelling": False,
                 "created": rec.get("finished")}
-    out = {k: v for k, v in job.items() if k not in ("step_t0", "prompt_id", "cancel")}
+    out = {k: v for k, v in job.items() if k not in ("step_t0", "prompt_id", "cancel", "gave_up")}
     out["cancelling"] = bool(job.get("cancel")) and job["status"] not in FINISHED
     p, anchor = job.get("progress"), job.get("step_t0")
     if p and anchor and p["max"] > p["value"]:

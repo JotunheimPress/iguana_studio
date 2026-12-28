@@ -64,6 +64,7 @@ The old `venv/` (Python 3.12) only ran the classic page and can be deleted.
 | `IGUANA_HOST` | `0.0.0.0` in the container, `127.0.0.1` on the host | Bind address. The container is published on **all interfaces** with no login: Iguana is a local tool for whoever installs it, so any device on the LAN opens `http://<host>.local:7862`. |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Host names the GUI answers to besides loopback; anything else gets 400. This blocks DNS rebinding (a web page pointing its own name at this machine to drive the GUI from the user's browser). `run-podman.sh` sets it to `<host>`, `<host>.local`, `iguana` and the machine's IPv4 addresses, plus any names you export in `IGUANA_ALLOWED_HOSTS`. A new LAN address needs a re-run. No wildcards. |
 | `JOTUNHEIM_USER_ROOT` | `/root/jotunheimPress` (the mount); `~/jotunheimPress` on the host | The user data root; the old gallery, and what `run.py` saves, is `<root>/iguana_studio/gallery/`. Unset in a container: `outputs/`, as before |
+| `IGUANA_STALL_SECONDS` | `600` | How long a running job may go without a step or a new phase before it is stopped (see [Jobs that hang](#jobs-that-hang)). `0` turns it off. |
 | `IGUANA_STREAM_BUDGET` | `240` | Seconds a progress stream runs before it hands over to a fresh one (pytincture caps streams at 300 s). |
 
 The startup banner derives its printed URL from the same `PORT` value it binds, so the two can't
@@ -78,6 +79,8 @@ comfyui-auto/
 │   ├── jobs.py          # job table, threads, params_for(), progress view/ETA (was in server.py)
 │   ├── models.py        # per-checkpoint recommended steps/CFG/size (was the page's CKPT_CONFIGS)
 │   ├── held.py          # finished outputs until their browser has them (data/held/<job id>/)
+│   ├── joblog.py        # data/jobs.log: what ran, who asked, how it ended
+│   ├── who.py           # the name a sign-in proxy puts on a request
 │   ├── leftovers.py     # deletes ComfyUI's copy of a video
 │   ├── meta.py          # an output's settings record; reads the old gallery's .meta/
 │   └── vram.py          # the card's GPU memory figures from ComfyUI's /system_stats
@@ -108,6 +111,24 @@ comfyui-auto/
 ├── Containerfile        # python:3.13-slim amd64 + wapyt wheel stages, HEALTHCHECK /api/health
 └── run-podman.sh        # build (amd64) + run on ai-net, published on all interfaces
 ```
+
+## Jobs that hang
+
+A job can hang the graphics card: no step, no error, no end, and every other app on the card waits or
+fails with it. Two limits end that, and both now cancel the job in ComfyUI (`jobs._give_up`); before
+2026-12-28 Iguana only stopped waiting, and the job kept the card.
+- **No progress for `IGUANA_STALL_SECONDS`** (10 min) since ComfyUI's last message about the job
+  (`client.Stalled`). The clock starts when ComfyUI starts the job, so waiting in its queue doesn't
+  count. Only the websocket can tell: a job followed by polling has just the limit below.
+- **The whole job's time**: 30 min for a video, 10 min for the rest, waiting included.
+
+An app that lost the card while the job hung may still need a restart of its own.
+
+**The job log** (`services/joblog.py`): a line when a job starts and one when it ends, in
+`data/jobs.log` (1 MB, one older file kept) and `podman logs iguana`: time, task, size, frames, steps,
+how it ended, and `by`. Never the prompt or file names, and the page is never shown it. `by` is the
+`Remote-User` header a sign-in proxy adds (`services/who.py`), empty for a request straight from the
+network. It is a note, not a check: whoever reaches the port directly can send any name.
 
 ## The pytincture page
 

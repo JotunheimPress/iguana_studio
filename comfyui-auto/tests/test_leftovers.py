@@ -145,7 +145,7 @@ def test_the_page_job_uses_both(tmp_path, monkeypatch):
     monkeypatch.setenv("IGUANA_COMFY_VIDEOS", str(folder))
     sent = []
 
-    def run_workflow(workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename, discard):
+    def run_workflow(workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename, discard, stall=None):
         sent.append(workflow)
         prefix = next(n for n in workflow.values() if n["class_type"] == "SaveVideo")["inputs"]["filename_prefix"]
         name = prefix.split("/")[1] + "_00001_.mp4"

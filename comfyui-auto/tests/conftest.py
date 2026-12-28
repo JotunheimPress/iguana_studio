@@ -15,3 +15,11 @@ def held_root(monkeypatch, tmp_path):
 
     monkeypatch.setattr(held, "ROOT", tmp_path / "held")
     return held.ROOT
+
+
+@pytest.fixture(autouse=True)
+def _job_log(tmp_path, monkeypatch):
+    """The tests' jobs are not written into the app's own log."""
+    from services import joblog
+
+    monkeypatch.setattr(joblog, "PATH", tmp_path / "log" / "jobs.log")

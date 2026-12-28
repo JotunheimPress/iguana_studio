@@ -41,7 +41,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pytincture import PytinctureConfig, create_app  # noqa: E402
 
 import server as classic  # noqa: E402  (server-side functions + /outputs and /debug routes)
-from services import held, jobs  # noqa: E402
+from services import held, jobs, who  # noqa: E402
 
 log = logging.getLogger("iguana")
 APPLICATION = "iguana"
@@ -200,7 +200,7 @@ def build_app():
     return app
 
 
-app = BlobPolicy(build_app())
+app = who.Caller(BlobPolicy(build_app()))
 
 if __name__ == "__main__":
     import uvicorn

@@ -122,7 +122,7 @@ def test_generate_saves_the_seed_it_picked(monkeypatch, gallery):
     from bff.studio import Studio
 
     started = {}
-    monkeypatch.setattr(jobs, "start", lambda job_id, task, params, single, many, record=None:
+    monkeypatch.setattr(jobs, "start", lambda job_id, task, params, single, many, record=None, by="":
                         started.update(params=params, record=record))
     r = Studio().generate("text2img", {"prompt": "a cube", "checkpoint": "x.safetensors",
                                        "seed": "-1", "steps": "4"}, [], UI)

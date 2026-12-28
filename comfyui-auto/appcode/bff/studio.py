@@ -81,7 +81,7 @@ class Studio:
         """Start a job. `upload_ids` come from POST /upload — never paths. `ui` is the
         page's own control values, saved with the outputs for "Reuse settings"."""
         import service
-        from services import jobs, meta
+        from services import jobs, meta, who
 
         if task not in TASKS:
             return {"ok": False, "error": f"unknown task: {task!r}"}
@@ -121,7 +121,7 @@ class Studio:
         job_id = jobs.new_id()
         single = paths[0] if task != "pulid" and paths else None
         jobs.start(job_id, task, params, single, paths if task == "pulid" else None,
-                   record=meta.record(task, f, ui))
+                   record=meta.record(task, f, ui), by=who.name())
         return {"ok": True, "job_id": job_id}
 
     def job(self, job_id: str) -> dict:

@@ -222,6 +222,6 @@ S-6 so far (2026-12-30): 73 pictures drawn without errors, 16 of them again afte
 the AI's, none the simple version, 10 to 14 s each; a style took 20 s. A picture took about 11 s on FLUX.2 Klein, 24 s on Z-Image Turbo
 and FLUX.1 schnell, 34 s on Juggernaut XL. The AI's part of the negative changed little on SDXL in these five. The user judged them on 2026-12-30: "those are excellent" (Q-1).
 - **D-27: When the AI can't write again, a prompt it wrote or the user edited stays.** Only a simple one is replaced. Found in review. Cost if
-  wrong: none; "Reset" still gives the simple version. (Claude)
+  wrong: none; "Use the simple version" still gives the simple version. (Claude)
 - **D-28: A subject in another language is recognised by its small words or letters,** and the AI returns it in English too, so the check that the
   prompt keeps the subject still works. Cost if wrong: such a subject gets the simple version. (Claude)

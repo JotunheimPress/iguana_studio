@@ -7,7 +7,8 @@
      full       no room left                 reconnect  the folder needs its permission again
      refused    this browser stores nothing  gone       the folder is no longer there
      short      a download was cut off       missing    no such item
-     damaged    prompts.json can't be read   bad        an unusable name or prompt
+     damaged    prompts or styles can't be   bad        an unusable name, prompt or style
+                read from the folder
      failed     anything else (see message)
 
    Whoever adds an item may delete its own copy only after add() has resolved. */
@@ -59,6 +60,28 @@ async function tx(stores, mode, fn) {
     t.oncomplete = () => ok(req?.result);
     t.onabort = () => no(t.error || new StoreError("failed", "the write was stopped"));
     try { req = fn(t); } catch (e) { no(e); t.abort(); }
+  });
+}
+/* Image styles have a database of their own: a new store in the gallery's would raise its version,
+   and an older Iguana could then not open the gallery (IMAGE_STYLES_PLAN.md D-14). */
+let openingStyles = null;
+async function styleTx(mode, fn) {
+  const d = await (openingStyles ||= new Promise((ok, no) => {
+    const r = indexedDB.open("iguana_styles", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("styles", { keyPath: "id" });
+    r.onsuccess = () => {
+      r.result.onversionchange = () => { r.result.close(); openingStyles = null; };
+      r.result.onclose = () => { openingStyles = null; };
+      ok(r.result);
+    };
+    r.onerror = () => no(r.error);
+  }).catch(e => { openingStyles = null; throw new StoreError("refused", e?.message || "no browser storage"); }));
+  return new Promise((ok, no) => {
+    const t = d.transaction("styles", mode, { durability: mode === "readwrite" ? "strict" : "default" });
+    let req;
+    t.oncomplete = () => ok(req?.result);
+    t.onabort = () => no(t.error || new StoreError("failed", "the write was stopped"));
+    try { req = fn(t.objectStore("styles")); } catch (e) { no(e); t.abort(); }
   });
 }
 const get = (store, key) => tx([store], "readonly", t => t.objectStore(store).get(key));
@@ -118,6 +141,10 @@ const browser = {
   async prompts() { return await tx(["prompts"], "readonly", t => t.objectStore("prompts").getAll()); },
   async savePrompt(p) { await tx(["prompts"], "readwrite", t => { t.objectStore("prompts").put(p); }); },
   async removePrompt(name) { await tx(["prompts"], "readwrite", t => { t.objectStore("prompts").delete(name); }); },
+  /* A style is kept as {id, saved, style}. */
+  async styles() { return await styleTx("readonly", s => s.getAll()); },
+  async saveStyle(r) { await styleTx("readwrite", s => { s.put(r); }); },
+  async removeStyle(id) { await styleTx("readwrite", s => { s.delete(id); }); },
 };
 
 // ── which place ──────────────────────────────────────────────────────────────
@@ -191,6 +218,15 @@ function checkPrompt(p) {
   return { name, fields: { ...f }, saved: Number(p.saved) || Date.now() / 1000 };
 }
 
+/* Only what keeping it needs; ui/style_doc.py checks the style itself. */
+const STYLES_MAX = 200, STYLE_BYTES = 20_000;
+function checkStyle(style) {
+  if (!style || typeof style.id !== "string" || !/^[a-z0-9-]{1,64}$/.test(style.id))
+    throw new StoreError("bad", "That style has no usable id.");
+  if (JSON.stringify(style).length > STYLE_BYTES) throw new StoreError("bad", "That style is too big to save.");
+  return { id: style.id, saved: Date.now() / 1000, style };
+}
+
 const store = window.iguanaStore = {
   /** "browser", "folder", "reconnect", "gone" (the folder) or "refused" (no storage at all). */
   async state() { await ready; return place; },
@@ -233,6 +269,20 @@ const store = window.iguanaStore = {
   prompts: () => here(async s => (await s.prompts()).sort((a, b) => (b.saved || 0) - (a.saved || 0))),
   async savePrompt(p) { const c = checkPrompt(p); await here(s => s.savePrompt(c)); changed(); return c; },
   async removePrompt(name) { await here(s => s.removePrompt(name)); changed(); },
+  /** Image styles, by name. */
+  styles: () => here(async s => (await s.styles()).map(r => r.style)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)))),
+  async saveStyle(style) {
+    const r = checkStyle(style);
+    await here(async s => {
+      const all = await s.styles();
+      if (all.length >= STYLES_MAX && !all.some(x => x.id === r.id))
+        throw new StoreError("bad", `There is room for ${STYLES_MAX} styles. Delete one first.`);
+      await s.saveStyle(r);
+    });
+    changed();
+  },
+  async removeStyle(id) { await here(s => s.removeStyle(id)); changed(); },
   async usage() {
     const all = await store.items();
     return { count: all.length, bytes: all.reduce((n, i) => n + i.size, 0) };
@@ -270,10 +320,10 @@ const store = window.iguanaStore = {
     await (ready = look()); changed();
     return place === "folder";
   },
-  /** How many items and prompts are still in browser storage while a folder is in use. */
+  /** How many items, prompts and styles are still in browser storage while a folder is in use. */
   async leftInBrowser() {
     await ready;
-    return place === "folder" ? (await browser.names()).length + (await browser.prompts()).length : 0;
+    return place === "folder" ? (await browser.names()).length + (await browser.prompts()).length + (await browser.styles()).length : 0;
   },
   /** Moves everything from browser storage into the folder. Each one leaves the browser only
       after it was read back from the folder, so it can stop anywhere and be run again. */
@@ -296,6 +346,11 @@ const store = window.iguanaStore = {
       for (const p of await browser.prompts()) {
         if (!(there.get(p.name)?.saved >= p.saved)) await to.savePrompt(p);
         await browser.removePrompt(p.name);
+      }
+      const styles = new Map((await to.styles()).map(r => [r.id, r]));
+      for (const r of await browser.styles()) {
+        if (!(styles.get(r.id)?.saved >= r.saved)) await to.saveStyle(r);
+        await browser.removeStyle(r.id);
       }
       changed();
       return done;

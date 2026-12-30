@@ -3,6 +3,7 @@
 
      media/<name>    the files
      iguana.json     {v: 1, items: [{name, size, created, job_id, meta}], prompts: [...]}
+     styles.json     [image styles], when there are any
 
    A part is made of the stored files by reference, so a big gallery is not read into memory.
    An import is checked whole, checksums included, before anything is added. */
@@ -105,7 +106,7 @@ window.iguanaZip = {
     }
     return parts;
   },
-  /** One part as a zip that can be imported by itself; every part has all the prompts. */
+  /** One part as a zip that can be imported by itself; every part has all the prompts and styles. */
   async export(names, progress) {
     const S = window.iguanaStore, all = new Map((await S.items()).map(i => [i.name, i])), items = [], files = [];
     for (const name of names) {
@@ -116,10 +117,14 @@ window.iguanaZip = {
     }
     const list = JSON.stringify({ v: 1, items, prompts: await S.prompts() }, null, 1);
     files.push({ path: "iguana.json", blob: new Blob([list]), created: Date.now() / 1000 });
+    const styles = await S.styles();
+    if (styles.length)
+      files.push({ path: "styles.json", blob: new Blob([JSON.stringify(styles, null, 1)]), created: Date.now() / 1000 });
     return pack(files, progress);
   },
-  /** Adds what is in an export and is not here yet: {added, skipped, prompts}. An error after some
-      were added carries that count as `added`. */
+  /** Adds what is in an export and is not here yet: {added, skipped, prompts, styles}. The styles
+      are handed back as JSON, not added: ui/transfer.py checks them first. An error after some items were
+      added carries that count as `added`. */
   async import(file, checking, adding) {
     const S = window.iguanaStore, zip = await unpack(file, checking);
     let list = null;
@@ -130,7 +135,11 @@ window.iguanaZip = {
     for (const i of list.items)
       if (typeof i?.name !== "string" || zip.get("media/" + i.name)?.size !== i.size)
         throw fail("bad", `${i?.name} is missing from it`);
-    const here = new Set((await S.items()).map(i => i.name)), out = { added: 0, skipped: 0, prompts: 0 };
+    let styles = [];
+    if (zip.has("styles.json"))
+      try { styles = JSON.parse(await zip.get("styles.json").text()); } catch { styles = null; }
+    if (!Array.isArray(styles)) throw fail("bad", "its styles can't be read");
+    const here = new Set((await S.items()).map(i => i.name)), out = { added: 0, skipped: 0, prompts: 0, styles: JSON.stringify(styles) };
     try {
       for (const [n, i] of list.items.entries()) {
         const saved = await S.add({ name: i.name, size: i.size, created: i.created, job_id: i.job_id,

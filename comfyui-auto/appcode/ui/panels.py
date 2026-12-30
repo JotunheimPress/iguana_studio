@@ -178,6 +178,8 @@ class Panels:
         self.person_files: list = []           # JS Files, in the order added
         self.default_negative = ""
         self.on_prompt_change = on_prompt_change or (lambda: None)
+        self.on_model = lambda: None           # Generate's model was changed by the user
+        self.show_negative = True              # off while an image style has its own box
 
     @property
     def refine_file(self):
@@ -236,6 +238,8 @@ class Panels:
         if tid in ASYNC_IDS and str(ev.target.value):
             save_state({tid: str(ev.target.value)})
             self._apply_config(str(ev.target.value), tid[0])      # explicit change
+            if tid == "g-checkpoint":
+                self.on_model()
         elif tid in PANEL_IDS:
             save_state({tid: str(ev.target.value)})
 
@@ -290,15 +294,30 @@ class Panels:
             return "Z-Image"
         return "FLUX" if "flux" in low else "SDXL" if "xl" in low else "SD 1.5"
 
+    def reads_negative(self, ckpt: str) -> bool:
+        """FLUX never takes a negative; others say so in their config (Z-Image Turbo, FLUX.2 Dev
+        and Klein distilled)."""
+        conf = (self.ckpts.get(ckpt) or {}).get("config") or {}
+        return self.base_of(ckpt) != "FLUX" and conf.get("neg") is not False
+
+    def own_negative(self, shown: bool) -> None:
+        self.show_negative = shown
+        self._apply_ui(str(by_id("g-checkpoint").value), "g")
+
+    def put(self, values: dict) -> None:
+        """Set controls to these values, and remember them."""
+        values = {k: str(v) for k, v in values.items()}
+        for k, v in values.items():
+            by_id(k).value = v
+        save_state(values)
+
     def _apply_ui(self, ckpt: str, prefix: str) -> None:
         flux = self.base_of(ckpt) == "FLUX"
         conf = (self.ckpts.get(ckpt) or {}).get("config") or {}
         by_id(f"{prefix}-cfg-label").textContent = (
             "Guidance" if flux else conf.get("cfg_label") or "CFG")
         if prefix == "g":
-            # FLUX never takes a negative; others say so in their config (Z-Image Turbo,
-            # FLUX.2 Dev and Klein distilled).
-            by_id("neg-group").classList.toggle("hidden", flux or conf.get("neg") is False)
+            by_id("neg-group").classList.toggle("hidden", not (self.show_negative and self.reads_negative(ckpt)))
 
     def _apply_config(self, ckpt: str, prefix: str) -> None:
         self._apply_ui(ckpt, prefix)

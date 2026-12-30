@@ -36,6 +36,8 @@ picker groups them by family.
   Reloading the page keeps your numbers; only picking another model replaces them.
 - **FLUX** relabels CFG as **Guidance** and hides the negative prompt, which FLUX ignores. So do
   the distilled models (Z-Image Turbo, FLUX.2 Klein).
+- **Image style:** pick a look, type a subject, and have the prompt written for you (see
+  [Image styles](prompts.md#image-styles)). Only Generate has them.
 - **Seed** `-1` is random; any other number repeats an image.
 - **LoRAs:** add a stack under the controls (see [Models](models.md#loras)).
 

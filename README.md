@@ -35,6 +35,10 @@ lighting, camera, clothing, pose, focus, expression, eye colour) only *add* to i
 default, so a fresh session generates exactly what you typed, and the composed prompt is shown
 live. Prompts can be saved and reused.
 
+In Generate, an **image style** holds the look (kind of photo or medium, shot, lens, light…) for one type of model. You
+type a subject, and a local text model writes the prompt and its negative from both, for you to read and change before
+it is sent. Iguana comes with starters, and writes new styles from a description.
+
 **What you make stays on your own computer.** Images, videos, their settings and your saved prompts
 are kept where your browser runs: in `Pictures/Iguana Studio`, a folder you choose in Chrome, Edge or
 Brave, or in the browser's own storage. The server only makes them; a job's prompt and
@@ -105,6 +109,7 @@ reaching it through your browser. `run-podman.sh` works those out at start, and
 | `PORT` | `7862` | The port the GUI listens on |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Extra host names the GUI answers to |
 | `IGUANA_QUEUE_LIMIT` | `10` | How many unfinished jobs one person can have. `0`: no limit |
+| `IGUANA_TEXT_URL` | `http://koboldcpp:5001` | The KoboldCPP text model that writes prompts and image styles. Empty: off |
 | `JOTUNHEIM_USER_ROOT` | `~/jotunheimPress` | Where the command line saves, and where the old server gallery is: `iguana_studio/gallery/` in it |
 | `COMFYUI_STATE` | `../../ComfyUI` | ComfyUI's folder. Its `output/iguana` is mounted so that ComfyUI's copy of a video can be deleted |
 

@@ -13,6 +13,59 @@ typed. The composed prompt is shown live under the box, so you always see what g
 
 The prompt box and the preview stay pinned while the dropdowns scroll underneath.
 
+## Image styles
+
+In Generate, **Image style** at the top of the rail holds the look of a picture: the kind of photo or medium, the shot
+(close-up, full body, wide…), angle, lens, depth of field, film, setting, lighting, colors, mood and details, with a
+size and a negative prompt. You type only the **subject**. With **None**, everything works as in the rest of this page.
+
+1. Pick a style. The list has the styles for the type of model you picked: yours, and the starters Iguana comes with.
+2. Type a subject, such as `an old fisherman mending a net`.
+3. The **Prompt** box shows the two joined by a fixed template. Press **Write prompt** and a text model writes a fuller one,
+   in the wording the image model understands, with a negative prompt to go with it.
+4. Change what you like, and press Generate. **What is in the boxes is exactly what is sent.** An empty negative stays empty.
+
+Good to know:
+
+- **Your text stays.** Once the AI or you have written the prompt, changing the subject doesn't replace it. A note says when
+  it no longer matches; **Write again** and **Use the simple version** make a new one.
+- **The dropdowns replace parts of the style** for this picture: open **Change parts of the style**. A `close-up shot` takes the
+  place of the style's shot. Expression, eyes, outfit, pose and focus are added to the subject.
+- **The size always comes with the style.** Steps and CFG only do if the style was made with the very model file you use.
+- **Another type of model:** a starter changes to its version for that type. For a style of yours, Iguana offers to copy it.
+- **Read the prompt before you generate.** The AI is told to keep to your subject, name no artists you didn't name and add
+  nothing sexual you didn't write. It writes nothing sexual about anyone who is or may be under 18. The checks behind that aren't perfect.
+- The AI needs a text model on the server (see [Settings](getting-started.md#settings)). Without one, everything but
+  **Write prompt** still works.
+
+### The starters
+
+**Style guide**, next to the Image style heading, shows each one with a sample for every model type and tips for its subject.
+
+| Starter | What it gives | Good for |
+|---|---|---|
+| Editorial portrait | Head and shoulders, soft side light, plain grey background | Faces, profile pictures, character headshots |
+| Full-body fashion | Head to toe with shoes, in a bright empty room | Outfits, costumes, character sheets |
+| Street documentary | An unposed moment on a street, surroundings in focus, a little grain | People at work, markets, daily life |
+| Cinematic film still | A wide, dark frame with haze, teal against amber | Night scenes, suspense, story moments |
+| Golden-hour landscape | A wide view in low sun, long shadows, mist far off | Nature, travel, backdrops |
+| Product macro | One object close up on plain grey | Objects, jewellery, food, props |
+| Painted fantasy | A full figure in a vast landscape, in oils | Heroes, monsters, game and story scenes |
+| Anime key art | Clean lines, cel shading, strong color, movement | Characters in action |
+
+There are starters for FLUX.2, Z-Image, FLUX.1 and SDXL, not for SD 1.5.
+
+### Making your own
+
+**New** asks you to describe a look (`grainy 1970s street photo, full body, hard afternoon sun`) and the AI fills in a draft;
+**Start blank** skips it. **Edit** opens the picked style. There you can also:
+
+- tie it to the current size, model file, steps and CFG;
+- **Copy** it, also to another type of model, with the AI rewording it;
+- **Save as file**, to share it. **Import** in the gallery's bar takes the file in.
+
+Starters can't be changed, but a copy can. Your styles are kept with your gallery, and are in its export.
+
 ## The modifiers
 
 | Dropdown | Choices | Groups |
@@ -65,11 +118,11 @@ The row under the Prompt heading saves and reloads prompts:
 - **✕** deletes the selected one.
 
 A saved prompt is the prompt box, the nine dropdowns and the negative prompt. It deliberately
-doesn't include the model, LoRAs or numbers, so loading a prompt never swaps your model. Saved
+doesn't include the model, the image style, LoRAs or numbers, so loading a prompt never swaps your model. Saved
 prompts are kept with your gallery, in your folder or in the browser (see
 [Where your images are](gallery.md#where-your-images-are)), so another browser has its own. A saved dropdown value that no longer exists comes back as `—`.
 
-To get back everything an image was made with, model and numbers included, use **Reuse
+To get back everything an image was made with, model, style and numbers included, use **Reuse
 settings** on that image instead (see [Results and the gallery](gallery.md#reuse-settings)).
 
 ## What is remembered

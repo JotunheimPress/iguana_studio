@@ -58,6 +58,12 @@ def by_id(element_id: str):
     return js.document.getElementById(element_id)
 
 
+def page_inert(on: bool) -> None:
+    """Keep focus and clicks out of the page while a panel is over it."""
+    for part in js.document.querySelectorAll(".topbar, .layout"):
+        part.inert = on
+
+
 def toast(text: str, kind: str = "info", timeout_ms: int = 4000) -> None:
     message.toast(text, kind=kind, timeout_ms=timeout_ms)
 

@@ -23,6 +23,9 @@ from ui.place import Place, notice_html
 from ui.prompt import SIDEBAR_UNUSED, active_prompt
 from ui.sidebar import Sidebar, sidebar_html
 from ui.store import StoreError, store
+from ui.style_editor import StyleEditor
+from ui.style_guide import StyleGuide
+from ui.styles import Styles
 from ui.transfer import Transfer, buttons_html
 
 APP_ENTRYPOINT = "Iguana"
@@ -96,6 +99,12 @@ class Iguana(MainWindow):
         self.loras.mount()
         self.panels = Panels(on_prompt_change=lambda: self.sidebar.update(save=False))
         self.panels.mount()
+        self.styles = Styles(self.sidebar, self.panels, lambda: self.mode)
+        self.styles.mount()
+        self.style_editor = StyleEditor(self.styles, self.panels)
+        self.style_editor.mount()
+        self.style_guide = StyleGuide(self.styles)
+        self.style_guide.mount()
         self.jobs = JobView(self._sync_button, self.check_comfy)   # a job changes what is loaded
         self.menu = ItemMenu(on_send=self.send_to, on_delete=self._delete,
                              on_reuse=lambda name: spawn(self.reuse(name), "reuse settings"),
@@ -127,6 +136,7 @@ class Iguana(MainWindow):
         await self._show_store()
         await self.panels.load_checkpoints()
         await self.loras.load()
+        await self.styles.start()
         spawn(self.place.move(), "move to folder")
         self.ready = True
         await self.jobs.tend()                   # what finished, or still runs, since last time
@@ -135,10 +145,11 @@ class Iguana(MainWindow):
         await self.gallery.load()                # and the header's count
         await self.sidebar.load_saved()
         await self.place.refresh()
-        self.transfer.update(len(self.gallery.items), len(self.sidebar.saved))
+        self.transfer.update(len(self.gallery.items), len(self.sidebar.saved), await self.styles.load())
 
     def _tick(self):
         self.check_comfy()
+        self.styles.tick()
         if self.ready:
             spawn(self.jobs.tend(), "finished jobs")
 
@@ -221,7 +232,7 @@ class Iguana(MainWindow):
             now = str(by_id(PROMPT_BOX[mode]).value or "").strip()
             dirty = bool(now) and now != str(values.get(PROMPT_BOX[mode]) or "").strip()
         else:
-            dirty = self.sidebar.differs(values)
+            dirty = self.sidebar.differs(values) or (mode == "generate" and self.styles.differs(values))
         if dirty and not await message.confirm(
                 f"Replace the current prompt and {dict(MODES)[mode]} settings with those of {name}?",
                 title="Reuse settings", ok_text="Replace"):
@@ -231,6 +242,8 @@ class Iguana(MainWindow):
         if mode not in SIDEBAR_UNUSED:
             self.sidebar.apply(values)
         notes = self.panels.apply(mode, values, (meta.get("settings") or {}).get("seed"))
+        if mode == "generate":
+            notes += [n for n in [self.styles.reuse(values)] if n]
         if mode in LORA_MODES:
             self.loras.apply(ui.get("loras"))
         self.sidebar.update(save=False)          # the preview, for Edit/Animate's own box too
@@ -260,6 +273,7 @@ class Iguana(MainWindow):
         for tab in js.document.querySelectorAll(".mode-tab"):
             tab.classList.toggle("active", tab.getAttribute("data-mode") == self.mode)
         self.panels.show(self.mode)
+        self.styles.show()
         by_id("lora-section").classList.toggle("hidden", self.mode not in LORA_MODES)
         self._sync_button()
 
@@ -296,20 +310,26 @@ class Iguana(MainWindow):
         if mode == "person" and not files:
             await message.alert("Add at least one reference photo.", title=title)
             return
-        prompt = active_prompt(self.sidebar.fields(), mode)
+        styled = mode == "generate" and self.styles.active
+        prompt, negative = self.styles.texts() if styled else (active_prompt(self.sidebar.fields(), mode), None)
         if not prompt:
-            await message.alert(EMPTY_PROMPT.get(mode, "Write a prompt first."), title=title)
+            await message.alert("Type a subject first: who or what is in the picture." if styled else
+                                EMPTY_PROMPT.get(mode, "Write a prompt first."), title=title)
             return
         self.jobs.send(TASK[mode], prompt[:80], "Uploading…" if files else "Queuing…")
         try:
             # Everything is read before the upload: the page can be changed meanwhile.
             fields = {**self.panels.fields(mode), "prompt": prompt}
+            if styled:                           # exactly what its boxes show
+                fields.update(negative=negative, negative_as_is=True)
             if mode in LORA_MODES:
                 fields["loras"] = self.loras.active()
             # The controls as they stand, saved with the outputs for Reuse settings.
             ui = {"mode": mode, "values": self.panels.values(mode)}
             if mode not in SIDEBAR_UNUSED:
                 ui["values"].update(self.sidebar.values())
+            if mode == "generate":
+                ui["values"].update(self.styles.values())
             if mode in LORA_MODES:
                 ui["loras"] = [dict(e) for e in self.loras.stack]
             # One request per file: pytincture caps a request body (48 MiB here), and a

@@ -167,12 +167,13 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 - Ticket: #60
 - Done 2026-12-30: tests/browser.py → all checks pass, 1 new one for the guide; pytest 462 passed; screenshots looked at, also at phone width. 44 pictures, 1.4 MB.
 
-### [ ] S-7: Documentation
+### [x] S-7: Documentation
 - Files: `README.md`, `CLAUDE.md` (with "a new model type needs" gaining D-6's record), `docs/wiki/prompts.md`, `docs/wiki/modes.md`, `docs/wiki/models.md`,
   `docs/wiki/architecture.md`, `docs/wiki/getting-started.md` (the setting)
 - Check: each says what the page does; `docs/publish-wiki.sh --out <dir>` builds.
 - Needs: S-6
 - Ticket: #58
+- Done 2026-12-30: README, CLAUDE.md and six wiki pages say what the page does; docs/publish-wiki.sh --out builds 10 pages. Published after the merge.
 
 ### [ ] S-8: Installed and tried
 - **Changes a running service: ask first.** Undo: tag the current image first and start it again; the older version

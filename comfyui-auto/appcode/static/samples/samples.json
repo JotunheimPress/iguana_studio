@@ -1,0 +1,686 @@
+{
+ "ai-full-body-fashion-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Fashion editorial photograph featuring a tall woman in a full-length red wool coat. The shot captures her entire figure from head to toe against a spacious minimal interior with clean white floors. Bright directional daylight streams from a large window, creating crisp soft-edged shadows that define her confident stance. Shot with a 50mm lens at a slightly low angle for a commanding presence. Moderate depth of field keeps the fabric's texture and natural folds sharp while suggesting depth. The composition emphasizes her silhouette against restrained neutral tones, with the vibrant red serving as the sole accent color.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "ai-full-body-fashion-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "Tall woman standing in a long red wool coat, full body shot, head to toe, shoes visible, fashion editorial photograph, spacious minimal interior, clean white floor, bright directional daylight, crisp soft-edged shadows, restrained neutral tones, one strong accent color, confident poised mood, visible fabric weave and folds, clear full silhouette, 50mm lens, moderate depth of field, slightly low angle",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, painting, 3D render, cartoon, plastic skin, close-up, cropped head, cropped feet, out of frame, cropped, partial body, missing feet, missing head",
+  "width": 832,
+  "height": 1216,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "ai-golden-landscape-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "A fine art landscape photograph showing a wide establishing shot of a stone bridge arching over a rushing mountain river. The bridge stands in the middle ground, its weathered stones catching the last rays of golden-hour sunlight from the low western horizon. Long shadows stretch across the water's surface while soft mist rises in the distant valleys, creating distinct layers of depth. Shot with a 24mm wide-angle lens from a slightly elevated viewpoint, the image remains sharply focused from the rocky foreground through the bridge to the misty mountains beyond. Warm gold tones dominate the lit areas while cool blue hues emerge in the shadows, evoking a sense of vast tranquility.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "ai-golden-landscape-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "Stone bridge spanning mountain river, wide establishing shot showing entire bridge structure, fine art landscape photograph, elevated viewpoint overlooking scene, 24mm wide-angle lens capturing expansive vista, sharp focus throughout composition, low golden-hour sunlight creating long shadows across water and rocks, warm golden tones contrasting with cool blue of distant mountains, soft mist obscuring far peaks, vast and serene atmosphere, prominent rocky foreground leading eye toward bridge and beyond, clearly defined layers receding into distance",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, painting, 3D render, oversaturated, tilted horizon, blurry foreground, close-up, cropped bridge, partial structure, close-up detail, distorted perspective, unnatural colors, out-of-focus foreground, cropped edges",
+  "width": 1216,
+  "height": 832,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "ai-street-documentary-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Candid street documentary photograph showing an old fisherman sitting on a low concrete wall, methodically mending a fishing net with thick fingers. Medium-wide shot capturing him in profile against a backdrop of weathered brick buildings and cobblestone pavement. Eye-level perspective using a 35mm lens with deep focus keeping both subject and background sharp. Overcast afternoon light diffusing through gray clouds, casting soft shadows across the worn textures. Fine 35mm film grain texture throughout. True-to-life muted earth tones - faded red bricks, gray stone, and the fisherman's weather-beaten hands contrasting against dark netting. Unposed moment captured in an everyday urban setting, emphasizing the quiet dignity of manual labor.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "ai-street-documentary-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "old fisherman mending net on weathered wooden bench, medium-wide shot showing background, candid street documentary photograph, everyday city street with cobblestones and old buildings, available daylight creating natural shadows, 35mm lens depth of field, fine film grain texture, worn clothing and rope details, unposed observed moment, rusty nails and peeling paint visible",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, 3D render, cartoon, plastic skin, posed, studio lighting, studio backdrop, oversaturated, close-up, extreme close-up, full body, white background",
+  "width": 1216,
+  "height": 832,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "simple-full-body-fashion-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Fashion editorial photograph, full body shot, head to toe in frame, shoes visible of a tall woman in a long red wool coat. The setting is a spacious minimal interior with a clean floor. Lighting: bright directional daylight, crisp soft-edged shadows. Camera: slightly low angle, 50mm lens, moderate depth of field. Mood: confident, poised. Colors: restrained tones, one strong accent color. Details: visible fabric weave and folds, clear full silhouette.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "simple-full-body-fashion-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "a tall woman in a long red wool coat, full body shot, head to toe, shoes visible, fashion editorial photograph, a spacious minimal interior with a clean floor, bright directional daylight, crisp soft-edged shadows, slightly low angle, 50mm lens, moderate depth of field, confident, poised, restrained tones, one strong accent color, visible fabric weave and folds, clear full silhouette",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, painting, 3D render, cartoon, plastic skin, close-up, cropped head, cropped feet, out of frame",
+  "width": 832,
+  "height": 1216,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "simple-golden-landscape-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Fine art landscape photograph, wide establishing shot of a stone bridge over a mountain river. Lighting: low golden-hour sun, long shadows, light mist in the distance. Camera: slightly elevated viewpoint, 24mm wide-angle lens, sharp from foreground to horizon. Mood: vast, calm. Colors: warm gold, soft blue. Details: strong foreground interest, clear layers of distance.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "simple-golden-landscape-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "a stone bridge over a mountain river, wide establishing shot, fine art landscape photograph, low golden-hour sun, long shadows, light mist in the distance, slightly elevated viewpoint, 24mm wide-angle lens, sharp from foreground to horizon, vast, calm, warm gold, soft blue, strong foreground interest, clear layers of distance",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, painting, 3D render, oversaturated, tilted horizon, blurry foreground, close-up",
+  "width": 1216,
+  "height": 832,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "simple-street-documentary-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Candid street documentary photograph, medium-wide shot with the surroundings visible of an old fisherman mending a net. The setting is an everyday city street. Lighting: available daylight. Camera: eye level, 35mm lens, deep focus, fine 35mm film grain. Mood: unposed, observed. Colors: true-to-life colors. Details: worn surfaces, small everyday objects.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "simple-street-documentary-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "an old fisherman mending a net, medium-wide shot with the surroundings visible, candid street documentary photograph, an everyday city street, available daylight, eye level, 35mm lens, deep focus, fine 35mm film grain, unposed, observed, true-to-life colors, worn surfaces, small everyday objects",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, painting, 3D render, cartoon, plastic skin, posed, studio lighting, studio backdrop, oversaturated",
+  "width": 1216,
+  "height": 832,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "starter-anime-key-art-flux": {
+  "model": "flux1-schnell-Q4_K_S.gguf",
+  "encoders": [
+   "clip_l.safetensors",
+   "t5xxl_fp8_e4m3fn_scaled.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Anime key visual illustration, three-quarter shot of a young adult pilot running toward her aircraft. The setting is a detailed painted background. Lighting: bright rim light, soft bloom. Camera: dynamic low angle, clean line art with cel shading. Mood: energetic, hopeful. Colors: vivid saturated colors. Details: expressive eyes, wind-blown hair and cloth.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-anime-key-art-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Anime key visual illustration, three-quarter shot of a young adult pilot running toward her aircraft. The setting is a detailed painted background. Lighting: bright rim light, soft bloom. Camera: dynamic low angle, clean line art with cel shading. Mood: energetic, hopeful. Colors: vivid saturated colors. Details: expressive eyes, wind-blown hair and cloth.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "starter-anime-key-art-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "a young adult pilot running toward her aircraft, three-quarter shot, anime key visual illustration, a detailed painted background, bright rim light, soft bloom, dynamic low angle, clean line art with cel shading, energetic, hopeful, vivid saturated colors, expressive eyes, wind-blown hair and cloth",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, photograph, realistic skin, 3D render, sketch, messy lines, muted colors",
+  "width": 832,
+  "height": 1216,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "starter-anime-key-art-z-image": {
+  "model": "z_image_turbo_bf16.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Anime key visual illustration, three-quarter shot of a young adult pilot running toward her aircraft. The setting is a detailed painted background. Lighting: bright rim light, soft bloom. Camera: dynamic low angle, clean line art with cel shading. Mood: energetic, hopeful. Colors: vivid saturated colors. Details: expressive eyes, wind-blown hair and cloth.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 8,
+  "cfg": 1.0,
+  "sampler": "res_multistep",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-editorial-portrait-flux": {
+  "model": "flux1-schnell-Q4_K_S.gguf",
+  "encoders": [
+   "clip_l.safetensors",
+   "t5xxl_fp8_e4m3fn_scaled.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Editorial magazine portrait photograph, head and shoulders shot of a woman in her sixties with short silver hair. The setting is a plain, softly graded grey background. Lighting: soft directional light from one side, gentle shadow on the other. Camera: eye level, 85mm lens, shallow depth of field, fine natural grain. Mood: composed, direct. Colors: muted neutrals. Details: natural skin texture, sharp focus on the eyes.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-editorial-portrait-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Editorial magazine portrait photograph, head and shoulders shot of a woman in her sixties with short silver hair. The setting is a plain, softly graded grey background. Lighting: soft directional light from one side, gentle shadow on the other. Camera: eye level, 85mm lens, shallow depth of field, fine natural grain. Mood: composed, direct. Colors: muted neutrals. Details: natural skin texture, sharp focus on the eyes.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "starter-editorial-portrait-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "a woman in her sixties with short silver hair, head and shoulders shot, editorial magazine portrait photograph, a plain, softly graded grey background, soft directional light from one side, gentle shadow on the other, eye level, 85mm lens, shallow depth of field, fine natural grain, composed, direct, muted neutrals, natural skin texture, sharp focus on the eyes",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, painting, 3D render, cartoon, plastic skin, airbrushed skin, full body, harsh flash",
+  "width": 832,
+  "height": 1216,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "starter-editorial-portrait-z-image": {
+  "model": "z_image_turbo_bf16.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Editorial magazine portrait photograph, head and shoulders shot of a woman in her sixties with short silver hair. The setting is a plain, softly graded grey background. Lighting: soft directional light from one side, gentle shadow on the other. Camera: eye level, 85mm lens, shallow depth of field, fine natural grain. Mood: composed, direct. Colors: muted neutrals. Details: natural skin texture, sharp focus on the eyes.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 8,
+  "cfg": 1.0,
+  "sampler": "res_multistep",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-film-still-flux": {
+  "model": "flux1-schnell-Q4_K_S.gguf",
+  "encoders": [
+   "clip_l.safetensors",
+   "t5xxl_fp8_e4m3fn_scaled.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Still frame from a feature film, wide shot of a detective waiting beside a parked car at night. Lighting: motivated practical lights, soft haze, low-key contrast. Camera: eye level, anamorphic 40mm lens, shallow depth of field with oval highlights, subtle film grain. Mood: tense, atmospheric. Colors: teal shadows, warm amber highlights. Details: layered foreground and background.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-film-still-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Still frame from a feature film, wide shot of a detective waiting beside a parked car at night. Lighting: motivated practical lights, soft haze, low-key contrast. Camera: eye level, anamorphic 40mm lens, shallow depth of field with oval highlights, subtle film grain. Mood: tense, atmospheric. Colors: teal shadows, warm amber highlights. Details: layered foreground and background.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "starter-film-still-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "a detective waiting beside a parked car at night, wide shot, still frame from a feature film, motivated practical lights, soft haze, low-key contrast, eye level, anamorphic 40mm lens, shallow depth of field with oval highlights, subtle film grain, tense, atmospheric, teal shadows, warm amber highlights, layered foreground and background",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, painting, 3D render, cartoon, plastic skin, flat lighting, snapshot, black bars, subtitles",
+  "width": 1216,
+  "height": 832,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "starter-film-still-z-image": {
+  "model": "z_image_turbo_bf16.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Still frame from a feature film, wide shot of a detective waiting beside a parked car at night. Lighting: motivated practical lights, soft haze, low-key contrast. Camera: eye level, anamorphic 40mm lens, shallow depth of field with oval highlights, subtle film grain. Mood: tense, atmospheric. Colors: teal shadows, warm amber highlights. Details: layered foreground and background.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 8,
+  "cfg": 1.0,
+  "sampler": "res_multistep",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-full-body-fashion-flux": {
+  "model": "flux1-schnell-Q4_K_S.gguf",
+  "encoders": [
+   "clip_l.safetensors",
+   "t5xxl_fp8_e4m3fn_scaled.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Fashion editorial photograph, full body shot, head to toe in frame, shoes visible of a man in his thirties in a long mustard overcoat. The setting is a spacious minimal interior with a clean floor. Lighting: bright directional daylight, crisp soft-edged shadows. Camera: slightly low angle, 50mm lens, moderate depth of field. Mood: confident, poised. Colors: restrained tones, one strong accent color. Details: visible fabric weave and folds, clear full silhouette.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-full-body-fashion-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Fashion editorial photograph, full body shot, head to toe in frame, shoes visible of a man in his thirties in a long mustard overcoat. The setting is a spacious minimal interior with a clean floor. Lighting: bright directional daylight, crisp soft-edged shadows. Camera: slightly low angle, 50mm lens, moderate depth of field. Mood: confident, poised. Colors: restrained tones, one strong accent color. Details: visible fabric weave and folds, clear full silhouette.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "starter-full-body-fashion-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "a man in his thirties in a long mustard overcoat, full body shot, head to toe, shoes visible, fashion editorial photograph, a spacious minimal interior with a clean floor, bright directional daylight, crisp soft-edged shadows, slightly low angle, 50mm lens, moderate depth of field, confident, poised, restrained tones, one strong accent color, visible fabric weave and folds, clear full silhouette",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, painting, 3D render, cartoon, plastic skin, close-up, cropped head, cropped feet, out of frame",
+  "width": 832,
+  "height": 1216,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "starter-full-body-fashion-z-image": {
+  "model": "z_image_turbo_bf16.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Fashion editorial photograph, full body shot, head to toe in frame, shoes visible of a man in his thirties in a long mustard overcoat. The setting is a spacious minimal interior with a clean floor. Lighting: bright directional daylight, crisp soft-edged shadows. Camera: slightly low angle, 50mm lens, moderate depth of field. Mood: confident, poised. Colors: restrained tones, one strong accent color. Details: visible fabric weave and folds, clear full silhouette.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 8,
+  "cfg": 1.0,
+  "sampler": "res_multistep",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-golden-landscape-flux": {
+  "model": "flux1-schnell-Q4_K_S.gguf",
+  "encoders": [
+   "clip_l.safetensors",
+   "t5xxl_fp8_e4m3fn_scaled.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Fine art landscape photograph, wide establishing shot of a lone oak on a hill above a winding river. Lighting: low golden-hour sun, long shadows, light mist in the distance. Camera: slightly elevated viewpoint, 24mm wide-angle lens, sharp from foreground to horizon. Mood: vast, calm. Colors: warm gold, soft blue. Details: strong foreground interest, clear layers of distance.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-golden-landscape-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Fine art landscape photograph, wide establishing shot of a lone oak on a hill above a winding river. Lighting: low golden-hour sun, long shadows, light mist in the distance. Camera: slightly elevated viewpoint, 24mm wide-angle lens, sharp from foreground to horizon. Mood: vast, calm. Colors: warm gold, soft blue. Details: strong foreground interest, clear layers of distance.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "starter-golden-landscape-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "a lone oak on a hill above a winding river, wide establishing shot, fine art landscape photograph, low golden-hour sun, long shadows, light mist in the distance, slightly elevated viewpoint, 24mm wide-angle lens, sharp from foreground to horizon, vast, calm, warm gold, soft blue, strong foreground interest, clear layers of distance",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, painting, 3D render, oversaturated, tilted horizon, blurry foreground, close-up",
+  "width": 1216,
+  "height": 832,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "starter-golden-landscape-z-image": {
+  "model": "z_image_turbo_bf16.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Fine art landscape photograph, wide establishing shot of a lone oak on a hill above a winding river. Lighting: low golden-hour sun, long shadows, light mist in the distance. Camera: slightly elevated viewpoint, 24mm wide-angle lens, sharp from foreground to horizon. Mood: vast, calm. Colors: warm gold, soft blue. Details: strong foreground interest, clear layers of distance.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 8,
+  "cfg": 1.0,
+  "sampler": "res_multistep",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-painted-fantasy-flux": {
+  "model": "flux1-schnell-Q4_K_S.gguf",
+  "encoders": [
+   "clip_l.safetensors",
+   "t5xxl_fp8_e4m3fn_scaled.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Painted fantasy illustration, oil on canvas, full figure in its surroundings of an armored knight facing a dragon. The setting is a vast imagined landscape under a dramatic sky. Lighting: dramatic sunbeams through cloud, glowing rim light. Camera: low heroic angle, visible brushwork. Mood: epic, mysterious. Colors: deep greens, burnished gold. Details: ornate materials, loose edges away from the focal point.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-painted-fantasy-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Painted fantasy illustration, oil on canvas, full figure in its surroundings of an armored knight facing a dragon. The setting is a vast imagined landscape under a dramatic sky. Lighting: dramatic sunbeams through cloud, glowing rim light. Camera: low heroic angle, visible brushwork. Mood: epic, mysterious. Colors: deep greens, burnished gold. Details: ornate materials, loose edges away from the focal point.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "starter-painted-fantasy-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "an armored knight facing a dragon, full figure in its surroundings, painted fantasy illustration, oil on canvas, a vast imagined landscape under a dramatic sky, dramatic sunbeams through cloud, glowing rim light, low heroic angle, visible brushwork, epic, mysterious, deep greens, burnished gold, ornate materials, loose edges away from the focal point",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, photograph, 3D render, anime, flat colors, modern objects, frame",
+  "width": 832,
+  "height": 1216,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "starter-painted-fantasy-z-image": {
+  "model": "z_image_turbo_bf16.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Painted fantasy illustration, oil on canvas, full figure in its surroundings of an armored knight facing a dragon. The setting is a vast imagined landscape under a dramatic sky. Lighting: dramatic sunbeams through cloud, glowing rim light. Camera: low heroic angle, visible brushwork. Mood: epic, mysterious. Colors: deep greens, burnished gold. Details: ornate materials, loose edges away from the focal point.",
+  "negative": "",
+  "width": 832,
+  "height": 1216,
+  "steps": 8,
+  "cfg": 1.0,
+  "sampler": "res_multistep",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-product-macro-flux": {
+  "model": "flux1-schnell-Q4_K_S.gguf",
+  "encoders": [
+   "clip_l.safetensors",
+   "t5xxl_fp8_e4m3fn_scaled.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Commercial product photograph, close-up shot filling most of the frame of a mechanical wristwatch with a leather strap. The setting is a seamless plain surface and background. Lighting: soft diffused light from above, thin bright highlights along the edges. Camera: three-quarter view, slightly above, 100mm macro lens, product in focus, background falling away. Mood: clean, precise. Colors: neutral grey. Details: crisp material texture, controlled reflections.",
+  "negative": "",
+  "width": 1024,
+  "height": 1024,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-product-macro-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Commercial product photograph, close-up shot filling most of the frame of a mechanical wristwatch with a leather strap. The setting is a seamless plain surface and background. Lighting: soft diffused light from above, thin bright highlights along the edges. Camera: three-quarter view, slightly above, 100mm macro lens, product in focus, background falling away. Mood: clean, precise. Colors: neutral grey. Details: crisp material texture, controlled reflections.",
+  "negative": "",
+  "width": 1024,
+  "height": 1024,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "starter-product-macro-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "a mechanical wristwatch with a leather strap, close-up shot filling most of the frame, commercial product photograph, a seamless plain surface and background, soft diffused light from above, thin bright highlights along the edges, three-quarter view, slightly above, 100mm macro lens, product in focus, background falling away, clean, precise, neutral grey, crisp material texture, controlled reflections",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, painting, hands, people, clutter, dust, scratches, busy background, harsh glare",
+  "width": 1024,
+  "height": 1024,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "starter-product-macro-z-image": {
+  "model": "z_image_turbo_bf16.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Commercial product photograph, close-up shot filling most of the frame of a mechanical wristwatch with a leather strap. The setting is a seamless plain surface and background. Lighting: soft diffused light from above, thin bright highlights along the edges. Camera: three-quarter view, slightly above, 100mm macro lens, product in focus, background falling away. Mood: clean, precise. Colors: neutral grey. Details: crisp material texture, controlled reflections.",
+  "negative": "",
+  "width": 1024,
+  "height": 1024,
+  "steps": 8,
+  "cfg": 1.0,
+  "sampler": "res_multistep",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-street-documentary-flux": {
+  "model": "flux1-schnell-Q4_K_S.gguf",
+  "encoders": [
+   "clip_l.safetensors",
+   "t5xxl_fp8_e4m3fn_scaled.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Candid street documentary photograph, medium-wide shot with the surroundings visible of a flower seller arranging tulips. The setting is an everyday city street. Lighting: available daylight. Camera: eye level, 35mm lens, deep focus, fine 35mm film grain. Mood: unposed, observed. Colors: true-to-life colors. Details: worn surfaces, small everyday objects.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "seed": 20261230
+ },
+ "starter-street-documentary-flux2": {
+  "model": "flux-2-klein-4b.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "flux2-vae.safetensors",
+  "prompt": "Candid street documentary photograph, medium-wide shot with the surroundings visible of a flower seller arranging tulips. The setting is an everyday city street. Lighting: available daylight. Camera: eye level, 35mm lens, deep focus, fine 35mm film grain. Mood: unposed, observed. Colors: true-to-life colors. Details: worn surfaces, small everyday objects.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 4,
+  "cfg": 1.0,
+  "sampler": "euler",
+  "scheduler": "flux2",
+  "seed": 20261230
+ },
+ "starter-street-documentary-sdxl": {
+  "model": "juggernautXL_ragnarokBy.safetensors",
+  "encoders": [],
+  "vae": "",
+  "prompt": "a flower seller arranging tulips, medium-wide shot with the surroundings visible, candid street documentary photograph, an everyday city street, available daylight, eye level, 35mm lens, deep focus, fine 35mm film grain, unposed, observed, true-to-life colors, worn surfaces, small everyday objects",
+  "negative": "low quality, lowres, jpeg artifacts, watermark, signature, text, deformed, bad anatomy, extra limbs, extra fingers, malformed hands, illustration, painting, 3D render, cartoon, plastic skin, posed, studio lighting, studio backdrop, oversaturated",
+  "width": 1216,
+  "height": 832,
+  "steps": 35,
+  "cfg": 7.0,
+  "sampler": "euler",
+  "scheduler": "normal",
+  "seed": 20261230
+ },
+ "starter-street-documentary-z-image": {
+  "model": "z_image_turbo_bf16.safetensors",
+  "encoders": [
+   "qwen_3_4b.safetensors"
+  ],
+  "vae": "ae.safetensors",
+  "prompt": "Candid street documentary photograph, medium-wide shot with the surroundings visible of a flower seller arranging tulips. The setting is an everyday city street. Lighting: available daylight. Camera: eye level, 35mm lens, deep focus, fine 35mm film grain. Mood: unposed, observed. Colors: true-to-life colors. Details: worn surfaces, small everyday objects.",
+  "negative": "",
+  "width": 1216,
+  "height": 832,
+  "steps": 8,
+  "cfg": 1.0,
+  "sampler": "res_multistep",
+  "scheduler": "simple",
+  "seed": 20261230
+ }
+}

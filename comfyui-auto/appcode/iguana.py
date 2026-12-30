@@ -92,7 +92,7 @@ class Iguana(MainWindow):
         self.styles.mount()
         self.style_editor = StyleEditor(self.styles, self.panels)
         self.style_editor.mount()
-        self.styles_screen = StylesScreen(self.styles, self.panels, lambda: self.switch_mode("generate"))
+        self.styles_screen = StylesScreen(self.styles, self.panels, lambda: self.switch_mode("generate"), self._recreate)
         self.styles_screen.mount()
         self.styles.on_guide = lambda: self.shell.show("styles")
         self.jobs = JobView(self._sync_button, self.check_comfy)   # a job changes what is loaded
@@ -219,6 +219,13 @@ class Iguana(MainWindow):
         if mode not in dict(MODES):
             toast("Those settings are from a mode this version does not have.", kind="error")
             return
+        await self._put_back(name, mode, values, (meta.get("settings") or {}).get("seed"), ui.get("loras"))
+
+    async def _recreate(self, name: str, values: dict, seed: int, said: str) -> None:
+        """A style's sample (ui/style_guide.py): fill the form with what it was made with."""
+        await self._put_back(name, "generate", values, seed, [], said)
+
+    async def _put_back(self, name: str, mode: str, values: dict, seed, loras, said: str = "Settings restored.") -> None:
         if mode in PROMPT_BOX:
             now = str(by_id(PROMPT_BOX[mode]).value or "").strip()
             dirty = bool(now) and now != str(values.get(PROMPT_BOX[mode]) or "").strip()
@@ -231,16 +238,16 @@ class Iguana(MainWindow):
         self.switch_mode(mode)
         if mode not in SIDEBAR_UNUSED:
             self.sidebar.apply(values)
-        notes = self.panels.apply(mode, values, (meta.get("settings") or {}).get("seed"))
+        notes = self.panels.apply(mode, values, seed)
         if mode == "generate":
             notes += [n for n in [self.styles.reuse(values)] if n]
         if mode in LORA_MODES:
-            self.loras.apply(ui.get("loras"))
+            self.loras.apply(loras)
         self.sidebar.update(save=False)          # the preview, for Edit/Animate's own box too
         by_id("ctrl-" + mode).scrollIntoView()
         if mode in NOT_RESTORED:
             notes.append(NOT_RESTORED[mode])
-        toast(" ".join(["Settings restored."] + notes), timeout_ms=9000 if notes else 4000)
+        toast(" ".join([said] + notes), timeout_ms=9000 if notes else 4000)
 
     def _on_result_click(self, ev):
         """A result card's image → the gallery viewer (videos keep their own controls)."""

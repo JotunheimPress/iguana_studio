@@ -3,23 +3,35 @@
 It shows one model type at a time, at first the picked model's. Using a style of another type picks a
 model of that type too.
 
-The pictures are static/samples/<kind>-<look>-<type>.webp, all drawn from SEED with the models in DRAWN_WITH:
+The pictures are static/samples/<kind>-<look>-<type>.webp, and samples.json there says how each was made: the files, texts,
+settings and seed that ComfyUI wrote into the original picture. Draw a picture again, and its entry is written again with it.
 `starter` is the simple version for the look's own subject; `simple` and `ai` are the two for COMPARED.
 """
 from __future__ import annotations
+
+import json
 
 import js
 
 from wapyt import message
 
-from ui.common import by_id, esc, proxy, spawn, toast
+from ui.common import by_id, copy_text, esc, proxy, spawn, toast
 from ui.shell import Modal
 from ui.starters import FOR, LOOKS, starter_id
-from ui.style_doc import TYPES
+from ui.style_doc import LABELS, TYPES
 
 FILES = {"FLUX.2": "flux2", "Z-Image": "z-image", "FLUX": "flux", "SDXL": "sdxl"}
 NAMES = {"FLUX": "FLUX.1"}                       # the page's other lists say FLUX
-DRAWN_WITH = "FLUX.2 Klein 4B, Z-Image Turbo, FLUX.1 schnell and Juggernaut XL"
+MODELS = {                                        # what drew the samples: (name, made by, licence, page)
+    "flux-2-klein-4b.safetensors": ("FLUX.2 Klein 4B", "Black Forest Labs", "Apache 2.0",
+                                    "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B"),
+    "z_image_turbo_bf16.safetensors": ("Z-Image Turbo", "Tongyi-MAI", "Apache 2.0",
+                                       "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo"),
+    "flux1-schnell-Q4_K_S.gguf": ("FLUX.1 schnell, as a 4-bit GGUF", "Black Forest Labs", "Apache 2.0",
+                                  "https://huggingface.co/city96/FLUX.1-schnell-gguf"),
+    "juggernautXL_ragnarokBy.safetensors": ("Juggernaut XL Ragnarok", "KandooAI and RunDiffusion", "terms on its page",
+                                            "https://civitai.com/models/133005?modelVersionId=1759168"),
+}
 
 GUIDE = {
     "editorial-portrait": {
@@ -111,14 +123,44 @@ def _facts(rows) -> str:
     return "<dl>" + "".join(f"<dt>{esc(k)}</dt><dd>{esc(v)}</dd>" for k, v in rows if v) + "</dl>"
 
 
+def _copyable(title: str, text: str) -> str:
+    return (f'<div class="sg-copy"><div><b>{esc(title)}</b><button type="button" class="ig-btn small" data-sg-copy '
+            f'aria-label="Copy the {esc(title.lower())}"><i class="mdi mdi-content-copy"></i>Copy</button></div><p>{esc(text)}</p></div>')
+
+
+def _recipe(key: str, r: dict | None) -> str:
+    """How one sample was made, whole enough to make it again here or anywhere else."""
+    if not r:
+        return '<p class="ig-dim">How it was made could not be loaded.</p>'
+    name, maker, licence, page = MODELS[r["model"]]
+    needs = ", ".join([*r["encoders"], *([r["vae"]] if r["vae"] else [])])
+    return (f'<div class="sg-recipe"><p><a href="{esc(page)}" target="_blank" rel="noopener noreferrer">{esc(name)}</a> '
+            f'by {esc(maker)} ({esc(licence)})</p>'
+            + _facts((("Model file", r["model"]), ("It also needs", needs),
+                      ("Settings", f"{r['width']} × {r['height']}, {r['steps']} steps, CFG {r['cfg']:g}, sampler {r['sampler']}, "
+                                   f"scheduler {r['scheduler']}"), ("Seed", r["seed"])))
+            + _copyable("Prompt", r["prompt"])
+            + (_copyable("Negative prompt", r["negative"]) if r["negative"] else
+               '<p class="ig-dim">No negative prompt: this model reads none.</p>')
+            + f'<button type="button" class="ig-btn" data-sg-recreate="{esc(key)}"><i class="mdi mdi-refresh"></i>Recreate this picture</button></div>')
+
+
+def _parts(style: dict, subject: str) -> str:
+    """Which words of the prompt do what, so that one can be changed and the rest kept."""
+    rows = [("Subject", subject)] + [(LABELS[f], v if isinstance(v, str) else ", ".join(v)) for f, v in (
+        (f, style[f]) for f in ("medium", "shot", "angle", "setting", "lens", "depth", "film", "lighting", "palette", "mood", "detail"))]
+    return ('<details><summary>What each part of the prompt does</summary><p class="ig-dim">Keep them all for the same look. '
+            'For your own version, change the subject first, then one part at a time.</p>' + _facts(rows) + "</details>")
+
+
 def _made_of(s: dict) -> str:
     size = s["settings"]
     parts = [s["medium"], s["shot"], s["angle"], s["lens"], ", ".join(s["lighting"]), ", ".join(s["palette"])]
     return "; ".join(p for p in parts if p) + f". {size['width']} × {size['height']}."
 
 
-def _window(style: dict, starter: bool) -> str:
-    base = style["base"]
+def _window(style: dict, starter: bool, samples: dict) -> str:
+    base, more = style["base"], ""
     text = ('<button type="button" class="ig-ibtn ig-x" data-close title="Close" aria-label="Close"><i class="mdi mdi-close"></i></button>'
             f'<div class="ig-kicker">{"Starter" if starter else "Yours"} · for {esc(type_name(base))}</div><h2 class="ig-h1">{esc(style["name"])}</h2>')
     if starter:
@@ -128,18 +170,25 @@ def _window(style: dict, starter: bool) -> str:
         art = (f'<img class="sg-big" src="{_src("starter", look, base)}" alt="{esc(style["name"])}, drawn by {esc(type_name(base))}">'
                f'<div class="sg-types" role="group" aria-label="The same style for each model type">{others}</div>')
         text += (f'<p class="ig-lead">{esc(g["summary"])}</p>'
-                 + _facts((("Good for", g["good"]), ("Tip", g["tip"]), ("Subject typed", g["subject"]), ("Made of", _made_of(style)))))
+                 + _facts((("Good for", g["good"]), ("Tip", g["tip"]))))
+        key = f"starter-{look}-{FILES[base]}"
+        more = f'<h3>How this picture was made</h3>{_recipe(key, samples.get(key))}{_parts(style, g["subject"])}'
     else:
         art = f'<div class="sg-big sg-letter">{esc(style["name"][:1].upper())}</div>'
         text += _facts((("Made of", _made_of(style)), ("Mood", ", ".join(style["mood"])), ("Details", ", ".join(style["detail"])),
                         ("Kept out", style["negative"])))
-    return (f'<div class="sg-window"><div class="sg-art">{art}</div><div class="sg-text">{text}<div class="ig-btns">'
+    return (f'<div class="sg-window"><div class="sg-art"><div class="sg-stay">{art}</div></div><div class="sg-text">{text}<div class="ig-btns">'
             f'<button type="button" class="ig-btn primary" data-sg-use="{esc(style["id"])}">Use this style</button>'
             f'<button type="button" class="ig-btn" data-sg-edit="{esc(style["id"])}">{"Look inside or copy" if starter else "Edit"}</button>'
-            '</div></div></div>')
+            f'</div>{more}</div></div>')
 
 
-def _ai_window() -> str:
+def _ai_window(samples: dict) -> str:
+    def recipes(look):
+        return "".join(f'<details><summary>{base}, {name}: prompt and settings</summary>{_recipe(key, samples.get(key))}</details>'
+                       for base in ("FLUX.2", "SDXL") for kind, name in (("simple", "simple"), ("ai", "written by the AI"))
+                       for key in [f"{kind}-{look}-{FILES[base]}"])
+
     def pair(look, base):
         return "".join(f'<figure><img loading="lazy" src="{_src(kind, look, base)}" alt=""><figcaption>{base}, {name}</figcaption></figure>'
                        for kind, name in (("simple", "simple"), ("ai", "written by the AI")))
@@ -148,13 +197,15 @@ def _ai_window() -> str:
             '<p class="ig-lead">The same style, subject and seed: once with the simple version, once with the prompt the AI wrote. '
             'It helps most when a few words can be misread.</p>'
             + "".join(f'<h3>{esc(LOOKS[look]["name"])}: “{esc(subject)}”</h3><p>{esc(text)}</p>'
-                      f'<div class="sg-pairs">{pair(look, "FLUX.2")}{pair(look, "SDXL")}</div>' for look, subject, text in COMPARED)
-            + f'<p class="ig-dim">The samples were drawn with {esc(DRAWN_WITH)}. Another model of the same type differs a little.</p></div>')
+                      f'<div class="sg-pairs">{pair(look, "FLUX.2")}{pair(look, "SDXL")}</div>{recipes(look)}' for look, subject, text in COMPARED)
+            + '<p class="ig-dim">Another model of the same type differs a little.</p></div>')
 
 
 class StylesScreen:
-    def __init__(self, styles, panels, on_use) -> None:
+    def __init__(self, styles, panels, on_use, recreate) -> None:
         self.styles, self.panels = styles, panels
+        self.recreate_with = recreate            # async (name, values, seed, what to say): fills the form
+        self.samples: dict[str, dict] = {}       # samples.json, read when a window first needs it
         self.on_use = on_use                     # to Generate, once a style is picked
         self.base = ""                           # the model type shown
         self.chosen = False                      # by the user; until then it follows the picked model
@@ -169,6 +220,8 @@ class StylesScreen:
         if on and not self.shown:
             self.chosen = False
         self.shown = on
+        if on:
+            spawn(self._load(), "sample recipes")
         self.render()
         if not on and self.modal:
             self.modal.close()
@@ -204,28 +257,47 @@ class StylesScreen:
         elif act == "import":
             by_id("import-input").click()
         elif act == "ai":
-            self.modal = Modal(_ai_window(), "What the AI adds", "wide")
+            spawn(self.compare(), "what the AI adds")
         elif hit("data-sg-type"):
             self.base, self.chosen = hit("data-sg-type"), True
             self.render()
         elif hit("data-sg-use"):
             spawn(self.use(hit("data-sg-use")), "use style")
         elif hit("data-sg-open"):
-            self.open(self.styles.find(hit("data-sg-open")))
+            spawn(self.open(self.styles.find(hit("data-sg-open"))), "open style")
 
-    def open(self, style: dict | None) -> None:
-        """The style's own window."""
-        if not style:
+    async def _load(self) -> None:
+        if not self.samples:
+            try:
+                r = await js.fetch("/istatic/samples/samples.json")
+                self.samples = json.loads(str(await r.text())) if r.ok else {}
+            except Exception as exc:  # noqa: BLE001 - the window says so, and the next one asks again
+                js.console.warn(f"[iguana] samples.json: {exc}")
+
+    async def _ready(self) -> bool:
+        """May a window open now? Not a second one, and not once the screen was left while the recipes came."""
+        await self._load()
+        return self.shown and not (self.modal and self.modal.is_open)
+
+    async def compare(self) -> None:
+        if not await self._ready():
             return
-        self.modal = Modal(_window(style, style["id"] in self.styles.starters), style["name"], "wide")
+        self.modal = Modal(_ai_window(self.samples), "What the AI adds", "wide")
+        self.modal.panel.addEventListener("click", proxy(lambda e: self._in_window(e, "")))
+
+    async def open(self, style: dict | None) -> None:
+        """The style's own window."""
+        if not style or not await self._ready():
+            return
+        self.modal = Modal(_window(style, style["id"] in self.styles.starters, self.samples), style["name"], "wide")
         self.modal.panel.addEventListener("click", proxy(lambda e, look=style["look"]: self._in_window(e, look)))
 
     def _in_window(self, ev, look: str) -> None:
-        kind, use, edit = (ev.target.closest(f"[data-sg-{n}]") for n in ("type", "use", "edit"))
+        kind, use, edit, copy, again = (ev.target.closest(f"[data-sg-{n}]") for n in ("type", "use", "edit", "copy", "recreate"))
         if kind:                                 # the same look for another model type, in the same window
             self.base, self.chosen = str(kind.getAttribute("data-sg-type")), True
             self.render()
-            self.modal.panel.innerHTML = _window(self.styles.find(starter_id(look, self.base)), True)
+            self.modal.panel.innerHTML = _window(self.styles.find(starter_id(look, self.base)), True, self.samples)
         elif use:
             spawn(self.use(str(use.getAttribute("data-sg-use"))), "use style")
         elif edit:
@@ -233,6 +305,38 @@ class StylesScreen:
             self.modal.close()
             if style:
                 self.styles.on_edit(style)
+
+        elif copy:
+            spawn(copy_text(str(copy.closest(".sg-copy").querySelector("p").textContent)), "copy")
+        elif again:
+            spawn(self.recreate(str(again.getAttribute("data-sg-recreate"))), "recreate")
+
+    async def recreate(self, key: str) -> None:
+        """Fill Generate's form with everything a sample was made with; the user presses Generate."""
+        r, (kind, rest) = self.samples[key], key.split("-", 1)
+        base = next(b for b in FOR if rest.endswith("-" + FILES[b]))
+        look = rest.removesuffix("-" + FILES[base])
+        subject = GUIDE[look]["subject"] if kind == "starter" else next(s for n, s, _ in COMPARED if n == look)
+        title = LOOKS[look]["name"]
+        if not self.styles.base():
+            await message.alert("The models aren't here yet. Is ComfyUI running? The top bar says.", title=title)
+            return
+        by = "ai" if kind == "ai" else "simple"
+        values = {"f-extra": subject, "st-style": starter_id(look, base), "st-prompt": r["prompt"], "st-negative": r["negative"],
+                  "st-by": by, "st-neg-by": by, "g-width": r["width"], "g-height": r["height"]}
+        said = "The form is as it was for this picture. Press Generate to draw it; a seed of -1 gives new ones."
+        if r["model"] in self.panels.ckpts:
+            values |= {"g-checkpoint": r["model"], "g-steps": r["steps"], "g-cfg": r["cfg"]}
+        else:                                    # its steps and CFG would be wrong for another one
+            name = self.panels.first_of(base)
+            if not name:
+                await message.alert(f"This picture needs a model for {type_name(base)}, and none is installed.", title=title)
+                return
+            conf = self.panels.ckpts[name].get("config") or {}
+            values |= {"g-checkpoint": name} | {f"g-{k}": conf[k] for k in ("steps", "cfg") if k in conf}
+            said = f"{MODELS[r['model']][0]} isn't installed, so {name.rsplit('.', 1)[0]} is picked: expect a different picture."
+        self.modal.close()
+        await self.recreate_with(f"the sample “{title}”", values, r["seed"], said)
 
     async def use(self, style_id: str) -> None:
         style, note = self.styles.find(style_id), ""

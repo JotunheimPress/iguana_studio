@@ -1414,6 +1414,35 @@ async def page_makes_and_changes_styles(ctx, url, server, place):
     await shot(pg, "style-phone")
 
 
+@check()
+async def page_has_a_style_guide(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await model(pg, SDXL)
+    await pg.click("#st-guide")
+    same(await pg.eval_on_selector_all(".sg-look h3", "e => e.length"), 9, "eight looks and the comparison")
+    same(await pg.eval_on_selector_all(".sg-mine", "e => [...new Set(e.map(x => x.dataset.base))]"), ["SDXL"], "the picked model's")
+    await until(pg, "async () => { const i = document.querySelector('#sg-editorial-portrait img'); return i.complete && i.naturalWidth > 300; }")
+    await pg.wait_for_timeout(300)
+    await shot(pg, "guide")
+    await pg.click("[data-sg-to=sg-ai]")
+    await until(pg, "async () => [...document.querySelectorAll('#sg-ai img')].slice(0, 4).every(i => i.complete && i.naturalWidth > 300)")
+    await shot(pg, "guide-ai")
+    await pg.click("[data-sg-use=product-macro]")
+    await pg.wait_for_selector("#sg", state="hidden")
+    same((await pg.input_value("#st-style"), await pg.evaluate("document.activeElement.id")), ("starter-product-macro-sdxl", "f-extra"), "picked")
+    await pg.set_viewport_size({"width": 390, "height": 780})
+    await pg.evaluate("document.getElementById('st-guide').click()")
+    same(await pg.evaluate("document.querySelector('.sg-panel').scrollWidth <= 390 && document.getElementById('sg-body').scrollWidth <= 390"), True, "fits a phone")
+    await until(pg, "async () => { const i = document.querySelector('#sg-product-macro img'); return i.complete && i.naturalWidth > 300; }")
+    await shot(pg, "guide-phone")
+    await pg.keyboard.press("Escape")
+    await pg.wait_for_selector("#sg", state="hidden")
+    await pg.set_viewport_size({"width": 1280, "height": 720})
+    await model(pg, SD15)
+    await pg.click("#st-guide")
+    same((await pg.is_disabled("[data-sg-use=film-still]"), await pg.text_content("#sg-base")), (True, "there are no starters for SD 1.5"), "SD 1.5")
+
+
 @check(own=True)
 async def page_works_without_the_text_model(ctx, url, server, place):
     await asyncio.to_thread(server.stop)

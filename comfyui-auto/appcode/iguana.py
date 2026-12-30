@@ -24,6 +24,7 @@ from ui.prompt import SIDEBAR_UNUSED, active_prompt
 from ui.sidebar import Sidebar, sidebar_html
 from ui.store import StoreError, store
 from ui.style_editor import StyleEditor
+from ui.style_guide import StyleGuide
 from ui.styles import Styles
 from ui.transfer import Transfer, buttons_html
 
@@ -102,6 +103,8 @@ class Iguana(MainWindow):
         self.styles.mount()
         self.style_editor = StyleEditor(self.styles, self.panels)
         self.style_editor.mount()
+        self.style_guide = StyleGuide(self.styles)
+        self.style_guide.mount()
         self.jobs = JobView(self._sync_button, self.check_comfy)   # a job changes what is loaded
         self.menu = ItemMenu(on_send=self.send_to, on_delete=self._delete,
                              on_reuse=lambda name: spawn(self.reuse(name), "reuse settings"),

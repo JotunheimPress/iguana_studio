@@ -155,7 +155,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 - Ticket: #57
 - Done 2026-12-30: 73 pictures without errors, all 17 prompts written by the AI; the user looked through them: "those are excellent". Times and findings are in the plan.
 
-### [ ] S-9: A style guide in the app
+### [x] S-9: A style guide in the app
 - Added 2026-12-30 at the user's request ("add this to the app as a user reference and summarize each style as a guide"). Built before S-7 is ticked.
 - Files: `appcode/ui/style_guide.py` (new), `appcode/static/samples/*.webp` (S-6's pictures, made smaller), `appcode/ui/styles.py`, `appcode/ui/common.py`,
   `appcode/static/iguana.css`, `tests/test_style_doc.py`, `tests/browser.py`, `docs/wiki/prompts.md`
@@ -165,6 +165,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 - Check: a test that every look has a text and every picture is there; `tests/browser.py`: open it, use a style from it, close it; at phone width; screenshots looked at.
 - Needs: S-6
 - Ticket: #60
+- Done 2026-12-30: tests/browser.py → all checks pass, 1 new one for the guide; pytest 462 passed; screenshots looked at, also at phone width. 44 pictures, 1.4 MB.
 
 ### [ ] S-7: Documentation
 - Files: `README.md`, `CLAUDE.md` (with "a new model type needs" gaining D-6's record), `docs/wiki/prompts.md`, `docs/wiki/modes.md`, `docs/wiki/models.md`,

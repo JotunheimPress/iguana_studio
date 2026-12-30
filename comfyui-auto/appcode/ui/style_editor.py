@@ -14,7 +14,7 @@ from pyodide.ffi import to_js
 from wapyt import message
 
 from bff.writer import Writer
-from ui.common import by_id, esc, proxy, spawn, toast
+from ui.common import by_id, esc, page_inert, proxy, spawn, toast
 from ui.gallery import save_as
 from ui.store import StoreError, store
 from ui.style_doc import (LABELS, LIST_FIELDS, NEGATIVE_MAX, SIZE_MAX, SIZE_MIN, SIZE_STEP, TEXT_FIELDS, TYPES,
@@ -112,8 +112,7 @@ class StyleEditor:
         if not self.is_open:
             self.back_to = js.document.activeElement
         self.el.hidden = False
-        for page_ in js.document.querySelectorAll(".topbar, .layout"):
-            page_.inert = True
+        page_inert(True)
         for f in ("new", "edit"):
             by_id("se-" + f).classList.toggle("hidden", f != face)
             by_id(f"se-{f}-foot").classList.toggle("hidden", f != face)
@@ -192,8 +191,7 @@ class StyleEditor:
 
     def _shut(self) -> None:
         self.waiting, self.el.hidden, self.style = 0, True, None
-        for page_ in js.document.querySelectorAll(".topbar, .layout"):
-            page_.inert = False
+        page_inert(False)
         if self.back_to:
             self.back_to.focus()
 

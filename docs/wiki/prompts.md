@@ -38,6 +38,23 @@ Good to know:
 - The AI needs a text model on the server (see [Settings](getting-started.md#settings)). Without one, everything but
   **Write prompt** still works.
 
+### The starters
+
+**Style guide**, next to the Image style heading, shows each one with a sample for every model type and tips for its subject.
+
+| Starter | What it gives | Good for |
+|---|---|---|
+| Editorial portrait | Head and shoulders, soft side light, plain grey background | Faces, profile pictures, character headshots |
+| Full-body fashion | Head to toe with shoes, in a bright empty room | Outfits, costumes, character sheets |
+| Street documentary | An unposed moment on a street, surroundings in focus, a little grain | People at work, markets, daily life |
+| Cinematic film still | A wide, dark frame with haze, teal against amber | Night scenes, suspense, story moments |
+| Golden-hour landscape | A wide view in low sun, long shadows, mist far off | Nature, travel, backdrops |
+| Product macro | One object close up on plain grey | Objects, jewellery, food, props |
+| Painted fantasy | A full figure in a vast landscape, in oils | Heroes, monsters, game and story scenes |
+| Anime key art | Clean lines, cel shading, strong color, movement | Characters in action |
+
+There are starters for FLUX.2, Z-Image, FLUX.1 and SDXL, not for SD 1.5.
+
 ### Making your own
 
 **New** asks you to describe a look (`grainy 1970s street photo, full body, hard afternoon sun`) and the AI fills in a draft;

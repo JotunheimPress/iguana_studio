@@ -27,7 +27,8 @@ KEPT = ("st-style", "st-prompt", "st-negative", "st-by", "st-neg-by")
 
 
 def picker_html() -> str:
-    return ('<div id="st-pick" class="hidden"><div class="section-label sb-head">Image style</div>'
+    return ('<div id="st-pick" class="hidden"><div class="section-label sb-head">Image style'
+            '<button class="st-link" id="st-guide" title="Every starter, with samples and what it is good for">Style guide</button></div>'
             '<div class="saved-row"><select id="st-style" title="The look of the picture; you write the subject">'
             '<option value="">None</option></select>'
             '<button id="st-edit" title="Look at this style, or change it" disabled>Edit</button>'
@@ -78,6 +79,7 @@ class Styles:
         self.offered: dict | None = None         # a style of another type, to copy
         self.on_new = lambda: None               # ui/style_editor.py
         self.on_edit = lambda style: None
+        self.on_guide = lambda: None             # ui/style_guide.py
 
     # --- wiring -----------------------------------------------------------------------
     def mount(self) -> None:
@@ -88,6 +90,7 @@ class Styles:
         by_id("st-stop").addEventListener("click", proxy(lambda e: self.stop()))
         by_id("st-simple").addEventListener("click", proxy(lambda e: spawn(self.simple(), "simple prompt")))
         by_id("st-offer").addEventListener("click", proxy(self._on_offer))
+        by_id("st-guide").addEventListener("click", proxy(lambda e: self.on_guide()))
         by_id("st-new").addEventListener("click", proxy(lambda e: spawn(self._new(), "new style")))
         by_id("st-edit").addEventListener("click", proxy(lambda e: self.on_edit(self.style) if self.style else None))
         by_id("mods-toggle").addEventListener("click", proxy(self._toggle_mods))

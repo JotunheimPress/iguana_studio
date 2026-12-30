@@ -160,3 +160,20 @@ def test_starters():
         # What a look keeps out is not something it asks for itself.
         assert set(sd.split_terms(s["negative"])) <= set(sd.split_terms(got["negative"])), s["id"]
     assert base_of("x") == "SD 1.5" and "SD 1.5" not in FOR                       # D-13
+
+
+def test_the_guide_covers_every_starter():
+    """Read, not imported: the page's part of it needs a browser."""
+    import ast
+
+    from ui.starters import FOR, LOOKS
+
+    tree = ast.parse((ROOT / "appcode" / "ui" / "style_guide.py").read_text())
+    data = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body
+            if isinstance(n, ast.Assign) and n.targets[0].id in ("GUIDE", "FILES", "COMPARED")}
+    assert list(data["GUIDE"]) == list(LOOKS) and set(data["FILES"]) == set(FOR)
+    assert all(set(g) == {"subject", "summary", "good", "tip"} and all(g.values()) for g in data["GUIDE"].values())
+    want = {f"starter-{look}-{f}.webp" for look in LOOKS for f in data["FILES"].values()}
+    want |= {f"{kind}-{look}-{f}.webp" for look, _, _ in data["COMPARED"] for kind in ("simple", "ai") for f in ("flux2", "sdxl")}
+    have = {p.name: p.stat().st_size for p in (ROOT / "appcode" / "static" / "samples").iterdir()}
+    assert set(have) == want and sum(have.values()) < 3 << 20

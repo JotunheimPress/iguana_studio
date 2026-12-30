@@ -59,7 +59,7 @@ PHASES = {
     "CLIPTextEncodeFlux": "encoding prompt",
     "LoadImage": "reading source image", "VAEEncode": "encoding source image",
     "Wan22ImageToVideoLatent": "preparing frames",
-    "KSampler": "sampling", "SamplerCustom": "sampling",
+    "KSampler": "sampling", "SamplerCustom": "sampling", "SamplerCustomAdvanced": "sampling",
     "VAEDecode": "decoding", "CreateVideo": "encoding video",
     "SaveVideo": "saving", "SaveImage": "saving", "PreviewImage": "saving",
 }

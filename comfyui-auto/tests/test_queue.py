@@ -363,3 +363,13 @@ def test_memory_is_not_freed_between_two_jobs(comfy, studio, monkeypatch):
     monkeypatch.setattr(client, "free_memory", lambda: pytest.fail("unloaded under a job"))
     studio.add("a1")
     assert studio.free_memory() == {"ok": False, "error": vram.BUSY}
+
+
+def test_every_sampler_a_graph_uses_is_called_sampling():
+    """The page shows a node's own name when it has no phase; FLUX.2's was one."""
+    import re
+    from pathlib import Path
+
+    used = {n for f in Path(jobs.BASE_DIR, "workflows").glob("*.py")
+            for n in re.findall(r'"class_type": "((?:KSampler|SamplerCustom)\w*)"', f.read_text())} - {"KSamplerSelect"}
+    assert "SamplerCustomAdvanced" in used and {jobs.PHASES.get(n) for n in used} == {"sampling"}

@@ -69,6 +69,7 @@ class Styles:
         self.mine: dict[str, dict] = {}
         self.damaged = self.unread = False       # the store can't be read: what is here stays
         self.wanted = ""                         # last visit's style, until the store has it
+        self.said_for = ""
         self.style: dict | None = None
         self.by = {"prompt": "simple", "negative": "simple"}
         self.made_for = ""                       # what the ai/you text was written for
@@ -357,7 +358,7 @@ class Styles:
             return
         self.writing = 0
         if not r.get("ok"):
-            self.said = str(r.get("error") or "Nothing was written.")
+            self.said, self.said_for = str(r.get("error") or "Nothing was written."), made_for
             self._draw()
             return
         if r.get("by") == "ai":
@@ -366,10 +367,12 @@ class Styles:
             self.by, self.made_for = {"prompt": "ai", "negative": "ai" if reads else "simple"}, made_for
             self.follow()
         else:
-            kept = self.by["prompt"] != "simple"     # a text worth more than the template's
+            # Worth more than the template's: the user's words, or the AI's for this same subject and style.
+            kept = "you" in self.by.values() or self.by["prompt"] == "ai" and self.made_for == made_for
             if not kept:
                 self.reset()
             self.said = f"{r.get('why') or ''} {'Your prompt is as it was.' if kept else 'This is the simple version.'}".strip()
+            self.said_for = made_for
             await self.check_model()
 
     def stop(self) -> None:
@@ -410,10 +413,10 @@ class Styles:
         by_id("st-neg-group").classList.toggle("hidden", not self.reads_negative())
         if self.writing:
             note = "The AI is writing. You can generate meanwhile."
+        elif self.said and self.said_for == self._fingerprint():
+            note = self.said
         elif written and self.made_for != self._fingerprint():
             note = "The subject, style or dropdowns have changed since this was written."
-        elif self.said:
-            note = self.said
         elif not self.model["running"]:
             note = f"{self.model['why']} The simple version below works without it.".strip()
         else:

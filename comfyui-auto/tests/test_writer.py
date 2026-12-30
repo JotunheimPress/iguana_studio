@@ -148,7 +148,7 @@ def test_never_sexual_about_the_young(kobold):
     kobold.answers = [{"prompt": "a nude fisherman mending a net with a teenager"}]     # only the answer has it
     with pytest.raises(writer.Refused):
         writer.write("a nude fisherman mending a net", style())
-    kobold.answers = [{"subject": "a nude girl", "prompt": "una joven, painted"}]      # the translation tells
+    kobold.answers = [{"english_subject": "a nude girl", "prompt": "una joven, painted"}]      # the translation tells
     with pytest.raises(writer.Refused):
         writer.write("una joven desnuda", style())
     kobold.answers = [{**DRAFT, "medium": "erotic photograph of a teenage girl"}]
@@ -254,11 +254,11 @@ def test_only_artists_names_go(text, given, want):
 
 def test_a_subject_in_another_language(kobold):
     subject = "un viejo pescador remendando una red"
-    kobold.answers = [{"subject": "an old fisherman mending a net", "prompt": GOOD}]
+    kobold.answers = [{"english_subject": "an old fisherman mending a net", "prompt": GOOD}]
     assert writer.write(subject, style())["by"] == "ai" and "translated" in sent(kobold)
-    kobold.answers = [{"subject": "an old fisherman mending a net", "prompt": "a castle on a hill"}]
+    kobold.answers = [{"english_subject": "an old fisherman mending a net", "prompt": "a castle on a hill"}]
     assert writer.write(subject, style())["by"] == "simple"
-    kobold.answers = [{"subject": "a castle", "prompt": "a castle on a hill"}]         # no way around the check in English
+    kobold.answers = [{"english_subject": "a castle", "prompt": "a castle on a hill"}]         # no way around the check in English
     assert writer.write(SUBJECT, style())["by"] == "simple" and "translated" not in sent(kobold)
     for s in ("ein alter Mann mit Hund", "\u6f01\u5e2b", "une femme"):
         assert writer.foreign(s)
@@ -271,3 +271,6 @@ def test_other_forms_of_a_word_count(kobold):
                           ("a painted face", "paint on two faces"), ("red shoes", "one red shoe"), ("tall trees", "a tall tree")):
         assert writer.keeps(subject, text), subject
     assert not writer.keeps("a smiling woman", "a castle at dawn")
+    assert writer.keeps("an old fisherman mending a net", "An old fisherman sits hunched over his worn net")
+    assert writer.keeps("an old fisherman mending a net", "An elderly fisherman repairs his net")
+    assert not writer.keeps("an old fisherman mending a net", "An old castle by the sea")

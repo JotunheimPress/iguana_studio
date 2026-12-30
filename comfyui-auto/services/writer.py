@@ -12,6 +12,7 @@ import json
 import os
 import re
 import threading
+import unicodedata
 
 import requests
 
@@ -105,12 +106,17 @@ def _ask(system: str, prompt: str, tokens: int, temperature: float) -> dict | No
 
 # ── What an answer may hold (D-9) ────────────────────────────────────────────
 
-_ARTIST = re.compile(r"[\s,]*\b(?:in the (?:manner|style) of|(?:style|work|art|artwork|painting|photograph|photo|"
-                     r"illustration) (?:of|by)|(?:painted|drawn|shot|photographed|illustrated|inspired|directed) by|à la|a la)\s+"
-                     r"((?:[A-Z][\w'’.-]+)(?:\s+(?:van|von|de|da|del|di|la|le|[A-Z][\w'’.-]+))*)")
-_YOUNG = re.compile(r"(?i)\b(child(ren)?|kids?|bab(y|ies)|toddlers?|infants?|minors?|under-?age[d]?|teen(age[rd]?)?s?|"
-                    r"pre-?teens?|tweens?|school-?(girl|boy|kid)s?|(little|young) (girl|boy)s?|lolis?|lolitas?|shotas?|"
-                    r"(1[0-7]|[1-9])[- ]?(years?|yrs?|yo|y/o)([- ]?olds?)?)\b")
+_ARTIST = re.compile(r"[\s,]*\b(?:in the (?:manner|style) of|style of|(?:work|art|artwork|painting|photograph|photo|"
+                     r"illustration|painted|drawn|shot|photographed|illustrated|inspired|directed) by|à la|a la)\s+"
+                     r"((?:[A-Z]\.|[A-Z][\w'’-]+)(?:\s+(?:van|von|de|da|del|di|la|le|[A-Z]\.|[A-Z][\w'’-]+))*)")
+_LINK = {"with", "and", "or", "in", "at", "on", "from", "for", "but", "as", "to", "by", "while", "showing", "using", "under", "of"}
+_TEN = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen"
+_AGE = rf"(?:1[0-7]|[1-9]|{_TEN})"
+# "girl" and "boy" too: they may be under 18, and what is refused is only having the AI write it.
+_YOUNG = re.compile(rf"(?i)\b(?:child(?:ren)?|kids?|bab(?:y|ies)|toddlers?|infants?|minors?|under-?age[d]?|teen(?:age[rd]?)?s?|"
+                    rf"pre-?teens?|tweens?|school-?(?:girl|boy|kid|child)(?:s|ren)?|girls?|boys?|adolescents?|juveniles?|"
+                    rf"(?:pre)?pubescent|(?:middle|high|elementary|primary)[- ]school(?:er)?s?|junior high|lolis?|lolitas?|shotas?|"
+                    rf"{_AGE}[- ]?(?:years?|yrs?|y\.? ?o\b|y/o)|age[d]?[: ]+(?:of )?{_AGE})\b")
 _SEXUAL = re.compile(r"(?i)\b(nud(e|es|ity)|naked|topless|undress(ed|ing)|lingerie|erotic\w*|sexual\w*|sexy|seductive\w*|"
                      r"sultry|sensual\w*|orgasm\w*|aroused|nipples?|breasts?|cleavage|panties|thong|genitals?|vagina\w*|"
                      r"penis\w*|puss(y|ies)|ass|porn\w*|nsfw|explicit|legs spread|doggie style|straddling|fetish\w*)\b")
@@ -119,14 +125,25 @@ _SMALL = {"with", "from", "that", "this", "into", "over", "under", "their", "the
 
 
 def _allowed(*texts: str) -> None:
-    text = " ".join(t for t in texts if t)
+    text = unicodedata.normalize("NFKC", " ".join(t for t in texts if t))
+    text = re.sub("[\u2010-\u2015]", "-", text)            # typed or pasted dashes
     if _YOUNG.search(text) and _SEXUAL.search(text):
         raise Refused(REFUSED)
 
 
 def no_artists(text: str, given: str) -> str:
     """The text without artists' names, except those the user wrote."""
-    return _ARTIST.sub(lambda m: m.group(0) if m.group(1).lower() in given.lower() else "", text).strip(" ,;")
+    known = {w.lower() for w in re.findall(r"[\w'’-]+", given)}
+
+    def drop(m):
+        names = [w.lower().removesuffix("'s").removesuffix("’s") for w in m.group(1).split()]
+        after = re.match(r"\s+([a-z]+)", m.string[m.end():])
+        if names[-1] in known or names[0] == "art":          # the user's; "Art Deco"
+            return m.group(0)
+        if len(names) == 1 and after and after[1] not in _LINK:
+            return m.group(0)                                # "in the style of Japanese woodblock prints"
+        return ""
+    return _ARTIST.sub(drop, text).strip(" ,;")
 
 
 def keeps(subject: str, text: str) -> bool:
@@ -135,6 +152,18 @@ def keeps(subject: str, text: str) -> bool:
     want = {sd.stem(w) for w in words if len(w) >= 4} or {sd.stem(w) for w in words if len(w) >= 3}
     have = {sd.stem(w) for w in re.findall(r"[^\W\d_]+", text)}
     return not want or len(want & have) >= KEEP * len(want)
+
+
+# Words of other languages that are not English ones as well, and English ones that are not theirs.
+_FOREIGN = set("un una unos unas el los las del con y en une le les des du au aux avec et dans sur ein eine einen einer der das und mit "
+               "auf im uno il gli di che per um uma com em een het op med och og".split())
+_ENGLISH = {"the", "of", "with", "and", "his", "her", "their", "from"}
+
+
+def foreign(subject: str) -> bool:
+    """Whether the subject looks like another language than English: its words can't be looked for in the prompt."""
+    words = set(re.findall(r"[^\W\d_]+", subject.lower()))
+    return not words & _ENGLISH and (bool(words & _FOREIGN) or not subject.isascii())
 
 
 def reads_negative(checkpoint: str, base: str) -> bool:
@@ -161,8 +190,9 @@ def _style_lines(style: dict) -> str:
     return "\n".join(out) or "(no particular style)"
 
 
-def _write_prompt(subject: str, style: dict, extras: list[str], negative: bool, again: bool) -> str:
+def _write_prompt(subject: str, style: dict, extras: list[str], negative: bool, again: bool, translate: bool) -> str:
     t = sd.TYPES[style["base"]]
+    first = '"subject": "the subject, translated word for word into English", ' if translate else ""
     parts = [f"Subject: {subject}"]
     if extras:
         parts.append("The subject also has: " + ", ".join(extras))
@@ -175,18 +205,18 @@ def _write_prompt(subject: str, style: dict, extras: list[str], negative: bool, 
                      "parts, things that don't belong there. Not the opposite of the light, colors or mood, nothing that is in "
                      "the prompt or could be in the picture, and no \"no\" or \"without\"."
                      + (f" Already covered: {style['negative']}." if style["negative"] else ""))
-        parts.append('{"prompt": "...", "negative": "..."}')
+        parts.append('{' + first + '"prompt": "...", "negative": "..."}')
     else:
         parts.append("This model ignores negative prompts. If something must stay out, say what is there instead: "
                      "\"an empty street\", not \"no people\".")
-        parts.append('{"prompt": "..."}')
+        parts.append('{' + first + '"prompt": "..."}')
     if again:
         parts.append(f"Your last answer lost the subject or added something not allowed. The prompt must be about: {subject}")
     return "\n\n".join(parts)
 
 
 def write(subject: str, style: dict, extras=(), checkpoint: str = "") -> dict:
-    """{"prompt", "negative", "by": "ai" | "simple", "note"}. `style` has the dropdowns' changes in it.
+    """{"prompt", "negative", "by": "ai" | "simple", "why" it is the simple one}. `style` has the dropdowns' changes in it.
     Raises StyleError for an unusable style, Refused for what is not written, WriterError with no subject."""
     style = sd.check(style)
     subject, base = sd.one_line(subject or ""), style["base"]
@@ -202,30 +232,33 @@ def write(subject: str, style: dict, extras=(), checkpoint: str = "") -> dict:
     given = " ".join([subject, *extras, _style_lines(style)])
     _allowed(given)
     negative = reads_negative(checkpoint, base)
-    note = "The AI's answer couldn't be used, so this is the simple version."
+    why, translate = "The AI's answer couldn't be used.", foreign(subject)
     try:
         for again in (False, True):
             out = _ask("You write prompts for an image generator.\n" + _RULES,
-                       _write_prompt(subject, style, extras, negative, again), WRITE_TOKENS, 0.6) or {}
+                       _write_prompt(subject, style, extras, negative, again, translate), WRITE_TOKENS, 0.6) or {}
             text = out.get("prompt")
             text = no_artists(sd.one_line(text), given) if isinstance(text, str) else ""
-            if not text or not keeps(subject, text):
+            english = out.get("subject") if translate else None
+            english = sd.one_line(english)[:sd.SUBJECT_MAX] if isinstance(english, str) else ""
+            _allowed(given, english)                         # what the subject says, whether or not the prompt is usable
+            if not text or not (keeps(subject, text) or english and keeps(english, text)):
                 continue
-            if _SEXUAL.search(text) and not _SEXUAL.search(given):
+            _allowed(given, english, text)
+            if _SEXUAL.search(text) and not _SEXUAL.search(f"{given} {english}"):
                 continue
-            _allowed(text)
             text = sd.tagged(_shorten(text, sd.PROMPT_MAX - 60), base, checkpoint)
             neg = out.get("negative")
             neg = sd.split_terms(sd.one_line(neg)) if isinstance(neg, str) else []
             neg = [style["negative"], ", ".join(neg[:NEGATIVE_TERMS])]
-            return {"prompt": text, "by": "ai", "note": "",
+            return {"prompt": text, "by": "ai", "why": "",
                     "negative": sd.join_negative(neg, text, base, checkpoint) if negative else ""}
     except Refused:
         raise
     except WriterError as exc:
-        note = f"{exc} This is the simple version."
+        why = str(exc)
     simple = sd.compile(subject, style, extras, checkpoint, negative)
-    return {"prompt": simple["positive"], "negative": simple["negative"], "by": "simple", "note": note}
+    return {"prompt": simple["positive"], "negative": simple["negative"], "by": "simple", "why": why}
 
 
 def _shorten(text: str, limit: int) -> str:
@@ -318,5 +351,6 @@ def adapt(style: dict, base: str) -> tuple[dict, str]:
         raise
     except WriterError as exc:
         return copy, f"{exc} The style was copied word for word."
+    _allowed(given, _style_lines(fields), fields["negative"])
     # What the AI left out stays as it was.
     return sd.check({**copy, **{f: v for f, v in fields.items() if v and (style[f] or f == "negative")}}), ""

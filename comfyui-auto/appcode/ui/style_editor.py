@@ -154,8 +154,6 @@ class StyleEditor:
             "FLUX.1 models don't read a negative prompt, so this is not used." if self.base == "FLUX" else
             "Models that read none leave this out." if self.base in ("FLUX.2", "Z-Image") else
             "Terms for what would spoil this look. Common faults are added by themselves.")
-        for el in by_id("se-edit").querySelectorAll("input, textarea"):
-            el.disabled = self.fixed
         for i in ("se-save", "se-delete", "se-current"):
             by_id(i).classList.toggle("hidden", self.fixed or (i == "se-delete" and draft))
         by_id("se-to").innerHTML = "".join(
@@ -232,6 +230,7 @@ class StyleEditor:
             return
         act = str(btn.getAttribute("data-se"))
         if act == "blank":
+            self.waiting = 0                     # an answer on its way must not replace what is typed now
             self.open_style(blank(self.base), draft=True)
         elif act == "current":
             self._current()
@@ -271,8 +270,12 @@ class StyleEditor:
             self.open_style(r["style"], draft=True, note="This is the AI's draft. Change what you like, then save it.")
 
     def _draw_wait(self) -> None:
-        for i in ("se-copy", "se-save"):
+        for i in ("se-copy", "se-save", "se-to"):
             by_id(i).disabled = bool(self.waiting)
+        # What would be typed now is in neither the style nor the copy.
+        for el in by_id("se-edit").querySelectorAll("input, textarea"):
+            el.disabled = self.fixed or bool(self.waiting)
+        by_id("se-current").disabled = bool(self.waiting) or self.styles.base() != self.base
         by_id("se-copy").textContent = "Copying…" if self.waiting else "Copy"
 
     async def copy(self) -> None:

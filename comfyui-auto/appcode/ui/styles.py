@@ -19,7 +19,7 @@ from bff.writer import Writer
 from ui.common import by_id, esc, load_state, proxy, save_state, spawn, toast
 from ui.starters import starters
 from ui.store import StoreError, store
-from ui.style_doc import TYPES, compile as compile_simple, is_pony, one_line, overrides
+from ui.style_doc import TYPES, compile as compile_simple, is_pony, join_negative, one_line, overrides
 
 STATE = ("st-style", "st-prompt", "st-negative", "st-by", "st-neg-by", "st-for")
 # What a picture remembers of them, for Reuse settings.
@@ -67,7 +67,8 @@ class Styles:
         self.sidebar, self.panels, self.get_mode = sidebar, panels, get_mode
         self.starters = {s["id"]: s for s in starters()}
         self.mine: dict[str, dict] = {}
-        self.damaged = False
+        self.damaged = self.unread = False       # the store can't be read: what is here stays
+        self.wanted = ""                         # last visit's style, until the store has it
         self.style: dict | None = None
         self.by = {"prompt": "simple", "negative": "simple"}
         self.made_for = ""                       # what the ai/you text was written for
@@ -99,16 +100,21 @@ class Styles:
 
     async def start(self) -> None:
         """After the models and the store's styles were read: put back what was here."""
-        state = load_state()
         self.started = True
-        style = self.find(state.get("st-style"))
+        self.wanted = str(load_state().get("st-style") or "")
+        self._restore()
+        self._draw_picker()
+        self.show()
+        await self.check_model()
+
+    def _restore(self) -> None:
+        state, style = load_state(), self.find(self.wanted)
+        if style or not self.unread:
+            self.wanted = ""
         if style and style["base"] == self.base():
             self.style = style
             self._put(state)
             self.made_for = str(state.get("st-for") or "")
-        self._draw_picker()
-        self.show()
-        await self.check_model()
 
     async def check_model(self) -> None:
         """Whether the text model is there. Asked at the start, and now and then while it isn't."""
@@ -126,13 +132,19 @@ class Styles:
     async def load(self) -> int:
         """Read the user's own styles again; how many there are. Also after a change in another tab."""
         try:
-            self.mine, self.damaged = {s["id"]: s for s in await store.styles()}, False
-        except StoreError as exc:
-            self.mine = {}
+            mine = {s["id"]: s for s in await store.styles()}
+            # Between choosing a folder and the end of the move, some are still in the browser.
+            self.unread = bool(await store.left_in_browser())
+            self.mine, self.damaged = {**self.mine, **mine} if self.unread else mine, False
+        except StoreError as exc:                # e.g. the folder waits for permission: not a reason to drop them
+            self.unread = True
             if exc.code == "damaged" and not self.damaged:
                 self.damaged = True
                 toast(f"Your image styles could not be read: {exc}", kind="error", timeout_ms=9000)
         if self.started:
+            if self.wanted and not self.style:
+                self._restore()
+                self.show()
             if self.style and self.style["id"] not in self.starters:
                 now = self.mine.get(self.style["id"])
                 if now is None or now["base"] != self.style["base"]:
@@ -161,7 +173,7 @@ class Styles:
         return str(by_id("g-checkpoint").value or "")
 
     def find(self, style_id) -> dict | None:
-        return self.mine.get(str(style_id or "")) or self.starters.get(str(style_id or ""))
+        return self.starters.get(str(style_id or "")) or self.mine.get(str(style_id or ""))
 
     @property
     def active(self) -> bool:
@@ -187,7 +199,7 @@ class Styles:
         self.pick(self.find(by_id("st-style").value))
 
     def pick(self, style: dict | None, stamp: bool = True) -> None:
-        self.style, self.said = style, ""
+        self.style, self.said, self.wanted = style, "", ""
         self.stop()
         save_state({"st-style": style["id"] if style else ""})
         if style and stamp:
@@ -283,22 +295,27 @@ class Styles:
         """Something the prompt is made from may have changed."""
         if not self.active:
             return
-        if "simple" in self.by.values():
-            subject, style, extras = self.inputs()
-            made = compile_simple(subject, style, extras, self.checkpoint(), self.reads_negative())
-            for what, text in (("prompt", made["positive"]), ("negative", made["negative"])):
-                if self.by[what] == "simple":
-                    by_id("st-" + what).value = text
+        for what in ("prompt", "negative"):      # in this order: the negative is made for the prompt
+            if self.by[what] == "simple":
+                by_id("st-" + what).value = self._simple(what)
         self._save()
         self._draw()
+
+    def _simple(self, what: str) -> str:
+        """The template's text for one box. The negative leaves out what the prompt box asks for, whoever wrote that."""
+        subject, style, extras = self.inputs()
+        if what == "prompt":
+            return compile_simple(subject, style, extras, self.checkpoint(), False)["positive"]
+        prompt = str(by_id("st-prompt").value or "")
+        return (join_negative([style["negative"]], prompt, style["base"], self.checkpoint())
+                if prompt.strip() and self.reads_negative() else "")
 
     def _typed(self, what: str) -> None:
         self.stop()                              # an answer on its way must not replace this
         self.by[what], self.said = "you", ""
         if what == "prompt" or self.by["prompt"] == "simple":     # a changed negative says nothing of the prompt
             self.made_for = self._fingerprint()
-        self._save()
-        self._draw()
+        self.follow()
 
     def _save(self) -> None:
         save_state({**self.values(), "st-for": self.made_for})
@@ -333,7 +350,7 @@ class Styles:
             return
         self.asked += 1
         mine = self.writing = self.asked
-        made_for, self.said = self._fingerprint(), ""
+        made_for, reads, self.said = self._fingerprint(), self.reads_negative(), ""
         self._draw()
         r = await ask(Writer().write(subject, style, extras, self.checkpoint()))
         if self.writing != mine:                 # stopped, or typed over
@@ -345,12 +362,14 @@ class Styles:
             return
         if r.get("by") == "ai":
             by_id("st-prompt").value, by_id("st-negative").value = r["prompt"], r.get("negative") or ""
-            self.by, self.made_for = {"prompt": "ai", "negative": "ai"}, made_for
-            self._save()
-            self._draw()
+            # None was written for a model that reads none; another file of the type may.
+            self.by, self.made_for = {"prompt": "ai", "negative": "ai" if reads else "simple"}, made_for
+            self.follow()
         else:
-            self.reset()
-            self.said = str(r.get("note") or "")
+            kept = self.by["prompt"] != "simple"     # a text worth more than the template's
+            if not kept:
+                self.reset()
+            self.said = f"{r.get('why') or ''} {'Your prompt is as it was.' if kept else 'This is the simple version.'}".strip()
             await self.check_model()
 
     def stop(self) -> None:
@@ -421,7 +440,7 @@ class Styles:
 
     def differs(self, values: dict) -> bool:
         """Would reuse() lose a text the AI or the user wrote here?"""
-        return self.active and any(
+        return bool(self.style) and any(
             self.by[w] != "simple" and str(by_id("st-" + w).value or "") != str(values.get("st-" + w) or "")
             for w in self.by)
 
@@ -440,17 +459,10 @@ class Styles:
         self.pick(style, stamp=False)
         if style:
             self._put(values)
-            made = compile_simple(*self._simple_inputs())
             # The style or template may have changed since: keep the text the picture was made with.
-            for what, text in (("prompt", made["positive"]), ("negative", made["negative"])):
-                kept = str(values.get("st-" + what) or "")
-                by_id("st-" + what).value = kept
-                if self.by[what] == "simple" and kept != text:
+            for what in ("prompt", "negative"):
+                if self.by[what] == "simple" and str(by_id("st-" + what).value) != self._simple(what):
                     self.by[what] = "you"
             self.made_for = self._fingerprint()
             self.follow()
         return ""
-
-    def _simple_inputs(self):
-        subject, style, extras = self.inputs()
-        return subject, style, extras, self.checkpoint(), self.reads_negative()

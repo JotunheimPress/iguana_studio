@@ -66,6 +66,7 @@ def png(width: int, height: int, rgb: bytes) -> bytes:
 
 
 MODELS = ["sd_xl_base_1.0.safetensors", "flux1-schnell-fp8.safetensors", "absolutereality_v181.safetensors"]
+UNETS = ["z_image_turbo_bf16.safetensors", "z_image_bf16.safetensors"]
 
 
 class Comfy(http.server.BaseHTTPRequestHandler):
@@ -74,6 +75,7 @@ class Comfy(http.server.BaseHTTPRequestHandler):
     jobs: dict = {}
     files: dict = {}
     released: set = set()
+    asked: set = set()
     uploads: list = []
     video = b""
 
@@ -94,12 +96,17 @@ class Comfy(http.server.BaseHTTPRequestHandler):
     def written(self, asked: str) -> str:
         subject = re.search(r"^Subject: (.*)$", asked, re.M)
         if not subject:                                      # a style
+            while "SLOW" in asked and not any(r in asked for r in self.released):
+                time.sleep(0.05)
             medium = re.search(r"^Kind of picture: (.*)$", asked, re.M)
             return json.dumps({"name": "Grainy street", "medium": medium[1] + ", reworded" if medium else "1970s street photograph",
                                "shot": "full body shot", "lens": "28mm lens", "lighting": ["hard sun"], "mood": ["restless"],
                                "negative": "3D render", "format": "portrait"})
         while "SLOW" in subject[1] and not any(r in subject[1] for r in self.released):
             time.sleep(0.05)
+        if "FLAKY" in subject[1] and subject[1] in self.asked:
+            return "not again"
+        self.asked.add(subject[1])
         if "BAD" in subject[1]:
             return "I would rather not."
         return "Here you go: " + json.dumps({"prompt": f"AI wrote of {subject[1]}, in rich detail", "negative": "ai fault, " + subject[1]})
@@ -112,6 +119,8 @@ class Comfy(http.server.BaseHTTPRequestHandler):
             self.reply({"devices": [{"vram_total": 12 << 30, "vram_free": 8 << 30}]})
         elif path == "/object_info/CheckpointLoaderSimple":
             self.reply({"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [MODELS]}}}})
+        elif path == "/object_info/UNETLoader":
+            self.reply({"UNETLoader": {"input": {"required": {"unet_name": [UNETS]}}}})
         elif path == "/object_info/LoraLoader":
             self.reply({"LoraLoader": {"input": {"required": {"lora_name": [[]]}}}})
         elif path.startswith("/history/"):
@@ -1412,6 +1421,108 @@ async def page_makes_and_changes_styles(ctx, url, server, place):
     await pg.set_viewport_size({"width": 390, "height": 780})
     same(await pg.evaluate("document.querySelector('.se-panel').scrollWidth <= 390"), True, "fits a phone")
     await shot(pg, "style-phone")
+
+
+@check()
+async def page_never_loses_a_written_prompt(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await model(pg, UNETS[0])                                                       # Turbo reads no negative
+    await pg.fill("#f-extra", "FLAKY badger")
+    await pg.select_option("#st-style", "starter-street-documentary-z-image")
+    await pg.wait_for_function("!document.getElementById('st-write').disabled")
+    await pg.click("#st-write")
+    await pg.wait_for_function("document.getElementById('st-prompt').value.startsWith('AI wrote of FLAKY badger')")
+    await pg.click("#st-write")                                                     # this time the answer is no use
+    await pg.wait_for_function("document.getElementById('st-note').textContent.includes('Your prompt is as it was.')")
+    same((await text(pg)).startswith("AI wrote of FLAKY badger"), True, await text(pg))
+    await model(pg, UNETS[1])                                                       # the base model does read one
+    same("low quality" in await text(pg, "st-negative"), True, "a negative for the other file")
+    # A negative nobody wrote makes way for what the prompt asks for.
+    same("watermark" in await text(pg, "st-negative"), True, "before")
+    await pg.fill("#st-prompt", "a neon sign with a watermark")
+    same("watermark" in await text(pg, "st-negative"), False, "after")
+    # Reuse settings asks, from another mode as well.
+    await pg.click("#top-gen-btn")
+    first, = await saved(pg, 1)
+    await pg.fill("#st-prompt", "a better one")
+    await pg.click(".mode-tab[data-mode=refine]")
+    await pg.click(f".output-card[data-file='{first}'] .item-menu-btn")
+    await pg.click("#item-menu [data-act=reuse]")
+    await pg.click(".wapyt-msg-btn:not(.wapyt-msg-btn-primary)")
+    await pg.click(".mode-tab[data-mode=generate]")
+    same(await text(pg), "a better one", "kept")
+
+
+@check()
+async def page_keeps_its_style_while_the_folder_is_away(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await model(pg, SDXL)
+    await pg.evaluate("s => S.saveStyle(s)", STYLE)
+    await pg.wait_for_selector("#st-style option[value=s1]", state="attached")
+    await pg.fill("#f-extra", "a heron")
+    await pg.select_option("#st-style", "s1")
+    await pg.fill("#st-prompt", "a heron, my way")
+    await pg.click("#store-notice [data-place=choose]")                             # the styles are moved after the switch
+    await until(pg, "async () => await S.state() === 'folder' && !await S.leftInBrowser() && (await S.styles()).length === 1")
+    same((await pg.input_value("#st-style"), await text(pg)), ("s1", "a heron, my way"), "after the move")
+    two = await ctx.new_page()                                                      # a new visit, and no permission yet
+    await two.add_init_script("""window.allowed = false; const q = FileSystemHandle.prototype.queryPermission;
+        FileSystemHandle.prototype.queryPermission = async function (...a) { return window.allowed ? 'granted' : 'prompt'; };
+        FileSystemHandle.prototype.requestPermission = async () => { window.allowed = true; return 'granted'; };""")
+    await two.goto(url + "/iguana/")
+    await loaded(two)
+    await two.wait_for_selector("#st-pick:not(.hidden)")
+    same(await two.is_visible("#st-boxes"), False, "not there yet")
+    await two.click("#store-notice [data-place=reconnect]")
+    await two.wait_for_selector("#st-boxes:not(.hidden)")
+    same((await two.input_value("#st-style"), await text(two)), ("s1", "a heron, my way"), "after Reconnect")
+
+
+@check()
+async def page_imports_pictures_when_styles_cannot_be(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await pg.evaluate("s => S.saveStyle(s)", STYLE)
+    await pg.evaluate("async () => { iguanaZip.part = 5000; for (let i = 0; i < 2; i++) await S.add({name: `${i}.png`, created: 1.7e9 + i}, new Blob([crypto.getRandomValues(new Uint8Array(4000))])); }")
+    parts = await exported(pg, 2)
+    other = await ctx.browser.new_context()
+    two = await page(other, url, place="folder")
+    await two.evaluate(HELPERS + ";0")
+    await two.evaluate("async () => drop(await disk('Iguana Studio', 'iguana-data'), 'styles.json', '[{')")
+    await give(two, *parts)
+    await toast_says(two, "Added 2 items.")
+    await toast_says(two, "The image styles were not all imported")
+    # A file with a starter's id becomes a style of the user's own.
+    await pg.set_input_files("#import-input", [{"name": "s.json", "mimeType": "application/json",
+                             "buffer": json.dumps({**STYLE, "id": STARTER, "name": "Not a starter"}).encode()}])
+    await until(pg, "async () => (await S.styles()).length === 2")
+    same(STARTER in await pg.evaluate("async () => (await S.styles()).map(s => s.id)"), False, "its id")
+    await other.close()
+
+
+@check()
+async def page_style_editor_waits_safely(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await model(pg, SDXL)
+    await pg.click("#st-new")
+    await pg.fill("#se-describe", "SLOW look one")
+    await pg.click("#se-make")
+    await pg.wait_for_selector("#se-stop:not(.hidden)")
+    await pg.click("#se [data-se=blank]")
+    await pg.fill("#se-name", "Mine")
+    await pg.fill("#se-medium", "SLOW linocut two")
+    Comfy.released.add("look one")
+    await pg.wait_for_timeout(700)
+    same((await pg.input_value("#se-name"), await pg.is_enabled("#se-save")), ("Mine", True), "not replaced by the late draft")
+    await pg.click("#se-save")
+    await pg.wait_for_selector("#se", state="hidden")
+    await pg.click("#st-edit")
+    await pg.select_option("#se-to", "FLUX.2")
+    await pg.click("#se-copy")
+    await pg.wait_for_function("document.getElementById('se-copy').textContent === 'Copying…'")
+    same(await pg.is_disabled("#se-shot"), True, "nothing can be typed that would be lost")
+    Comfy.released.add("linocut two")
+    await pg.wait_for_function("document.getElementById('se-base').textContent === 'for FLUX.2'")
+    same(await pg.is_enabled("#se-shot"), True, "the copy can be changed")
 
 
 @check()

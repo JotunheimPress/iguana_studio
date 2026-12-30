@@ -296,13 +296,15 @@ def split_terms(text: str) -> list[str]:
 
 
 def stem(word: str) -> str:
-    """Enough to match "blurred" with "blurry" and "painting" with "painted"."""
+    """Enough to match "blurred" with "blurry", "painting" with "painted" and "smile" with "smiling"."""
     w = word.lower()
     for end in ("ings", "ing", "ies", "ed", "es", "s", "y"):
         if w.endswith(end) and len(w) - len(end) >= 3:
             w = w[:-len(end)]
             break
-    return w[:-1] if len(w) > 3 and w[-1] == w[-2] else w
+    if len(w) > 3 and w[-1] == w[-2] != "e":
+        w = w[:-1]
+    return w[:-1] if len(w) > 3 and w[-1] == "e" else w
 
 
 def _stems(text: str) -> list[str]:

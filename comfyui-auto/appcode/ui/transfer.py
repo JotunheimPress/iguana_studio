@@ -153,6 +153,7 @@ class Transfer:
 
     async def import_(self, files) -> None:
         added = skipped = prompts = styles = 0
+        styles_error = ""
         for f in files:
             name = str(f.name)
             try:
@@ -167,8 +168,13 @@ class Transfer:
                 raise StoreError(exc.code, f"{name} was not imported: {exc}."
                                  + (f" {plural(so_far, 'item')} had been added before that." if so_far else "")) from None
             added, skipped, prompts = added + r["added"], skipped + r["skipped"], prompts + r["prompts"]
-            styles += (await self._add_styles(json.loads(r["styles"]), strict=False))[0]
+            try:
+                styles += (await self._add_styles(json.loads(r["styles"]), strict=False))[0]
+            except StoreError as exc:            # the pictures are in, and the other files can go on
+                styles_error = str(exc).rstrip(".")
         self._say(added, prompts, skipped, styles)
+        if styles_error:
+            toast(f"The image styles were not all imported: {styles_error}.", kind="error", timeout_ms=9000)
 
     @staticmethod
     async def _style_in(file) -> dict:
@@ -184,6 +190,8 @@ class Transfer:
     async def _add_styles(docs: list, strict: bool = True) -> tuple[int, int]:
         """(added, already here). One with the id of another style gets an id of its own; one that
         can't be used is an error, or with `strict` off is passed over."""
+        if not docs:
+            return 0, 0
         mine, new, was = {s["id"]: s for s in await store.styles()}, 0, 0
         for doc in docs:
             try:
@@ -196,7 +204,7 @@ class Transfer:
             if any({**s, "id": ""} == {**style, "id": ""} for s in mine.values()):
                 was += 1
                 continue
-            if style["id"] in mine:
+            if style["id"] in mine or style["id"].startswith("starter-"):      # those are Iguana's own
                 style["id"] = new_id()
             await store.save_style(style)
             mine[style["id"]] = style

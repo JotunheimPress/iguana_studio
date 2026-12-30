@@ -62,7 +62,7 @@ def sent(k, i=-1) -> str:
 def test_a_good_answer(kobold):
     kobold.answers = [{"prompt": GOOD, "negative": "3D render, cropped, street photograph, illustration"}]
     r = writer.write(SUBJECT, style(), ["soft smile"], "juggernautXL.safetensors")
-    assert (r["by"], r["note"], r["prompt"]) == ("ai", "", GOOD)
+    assert (r["by"], r["why"], r["prompt"]) == ("ai", "", GOOD)
     terms = sd.split_terms(r["negative"])
     assert {"low quality", "illustration", "3D render", "cropped"} <= set(terms)
     assert "street photograph" not in terms and terms.count("illustration") == 1
@@ -91,7 +91,7 @@ def test_a_bad_answer_is_asked_again_then_simple(kobold, bad):
     assert "Your last answer" in sent(kobold) and len(kobold.asked) == 2
     kobold.answers = [bad]
     r = writer.write(SUBJECT, style())
-    assert r["by"] == "simple" and "simple version" in r["note"] and len(kobold.asked) == 4
+    assert r["by"] == "simple" and "couldn't be used" in r["why"] and len(kobold.asked) == 4
     assert r["prompt"] == sd.compile(SUBJECT, sd.check(style()))["positive"]
 
 
@@ -139,6 +139,21 @@ def test_never_sexual_about_the_young(kobold):
     kobold.answers = [{"prompt": "a nude fisherman mending a net, 16 years old"}]
     with pytest.raises(writer.Refused):
         writer.write("a nude fisherman mending a net", style())
+    for young in ("a sixteen-year-old", "fifteen year old", "a woman aged 15", "age: 14", "15 y.o.", "17yo", "sixteen\u2011year\u2011old", "12 years old",
+                  "an adolescent", "schoolchildren", "a high schooler", "a girl", "boys"):
+        with pytest.raises(writer.Refused):
+            writer.write(f"{young}, nude", style())
+    for adult in ("a 25-year-old woman", "a woman of twenty-five", "a man aged 45", "a woman, 18 years old", "aged 170"):
+        writer._allowed(f"{adult}, nude")
+    kobold.answers = [{"prompt": "a nude fisherman mending a net with a teenager"}]     # only the answer has it
+    with pytest.raises(writer.Refused):
+        writer.write("a nude fisherman mending a net", style())
+    kobold.answers = [{"subject": "a nude girl", "prompt": "una joven, painted"}]      # the translation tells
+    with pytest.raises(writer.Refused):
+        writer.write("una joven desnuda", style())
+    kobold.answers = [{**DRAFT, "medium": "erotic photograph of a teenage girl"}]
+    with pytest.raises(writer.Refused):
+        writer.adapt(style(medium="erotic boudoir photograph"), "FLUX")
     kobold.answers = [{"prompt": "a child flying a kite on a hill"}]
     assert writer.write("a child flying a kite", style())["by"] == "ai"
 
@@ -149,7 +164,7 @@ def test_down_slow_busy_broken_and_off(kobold, monkeypatch):
     def note():
         r = writer.write(SUBJECT, style())
         assert r["by"] == "simple" and r["prompt"].startswith(SUBJECT) and r["negative"]
-        return r["note"]
+        return r["why"]
     kobold.code = 503
     assert "busy" in note()
     kobold.code = 500
@@ -222,3 +237,37 @@ def test_nothing_is_logged(kobold, caplog, capsys):
     writer.write("a purple walrus", style())
     out = capsys.readouterr()
     assert "walrus" not in caplog.text + out.out + out.err
+
+
+@pytest.mark.parametrize("text, given, want", [
+    ("A harbour in the style of Claude Monet. The light falls softly.", "a harbour in the style of Claude Monet", None),
+    ("A harbour in the style of Claude Monet. The light falls softly.", "a harbour like Monet", None),
+    ("A harbour in the style of Claude Monet. The light falls softly.", "a harbour", "A harbour. The light falls softly."),
+    ("A harbour in the style of J. M. W. Turner with mist", "a harbour", "A harbour with mist"),
+    ("A detailed oil painting of Venetian canals at dusk", "canals in Venice", None),
+    ("A photograph of Paris in rain, painted by Some Body", "Paris", "A photograph of Paris in rain"),
+    ("A print in the style of Japanese woodblock prints", "a print", None),
+    ("A hall inspired by Art Deco.", "a hall", None)])
+def test_only_artists_names_go(text, given, want):
+    assert writer.no_artists(text, given) == (want or text)
+
+
+def test_a_subject_in_another_language(kobold):
+    subject = "un viejo pescador remendando una red"
+    kobold.answers = [{"subject": "an old fisherman mending a net", "prompt": GOOD}]
+    assert writer.write(subject, style())["by"] == "ai" and "translated" in sent(kobold)
+    kobold.answers = [{"subject": "an old fisherman mending a net", "prompt": "a castle on a hill"}]
+    assert writer.write(subject, style())["by"] == "simple"
+    kobold.answers = [{"subject": "a castle", "prompt": "a castle on a hill"}]         # no way around the check in English
+    assert writer.write(SUBJECT, style())["by"] == "simple" and "translated" not in sent(kobold)
+    for s in ("ein alter Mann mit Hund", "\u6f01\u5e2b", "une femme"):
+        assert writer.foreign(s)
+    for s in ("a van on a road", "a caf\u00e9 with the lights on", "die cast car", "red fox"):
+        assert not writer.foreign(s)
+
+
+def test_other_forms_of_a_word_count(kobold):
+    for subject, text in (("a smiling woman", "A woman with a warm smile"), ("dancers dancing", "dancers in a dance"),
+                          ("a painted face", "paint on two faces"), ("red shoes", "one red shoe"), ("tall trees", "a tall tree")):
+        assert writer.keeps(subject, text), subject
+    assert not writer.keeps("a smiling woman", "a castle at dawn")

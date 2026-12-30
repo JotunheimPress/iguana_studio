@@ -36,9 +36,10 @@ comfyui-auto/
 │   └── vram.py     # the card's GPU memory, from ComfyUI and the AMD driver
 ├── appcode/        # the page (pytincture's modules_path)
 │   ├── iguana.py   #   the shell: top bar, layout, mode tabs, generate, upload
-│   ├── ui/         #   prompt, modifiers, sidebar, LoRAs, panels, jobs, gallery, viewer,
+│   ├── ui/         #   prompt, modifiers, sidebar, styles, LoRAs, panels, jobs, gallery, viewer,
 │   │               #   store (the gallery's storage), place (the folder), transfer (export, import)
-│   ├── bff/        #   studio.py (models, jobs, the progress stream), legacy.py (the old gallery)
+│   ├── bff/        #   studio.py (models, jobs, the progress stream), legacy.py (the old gallery),
+│   │               #   writer.py (prompts and styles from the text model)
 │   └── static/     #   iguana.css; store.js, store-folder.js, zip.js: storage and export
 ├── client.py       # ComfyUI's API: queue, websocket progress, /history, downloads
 ├── workflows/      # one builder per mode and model family (see Workflow graphs)
@@ -58,7 +59,8 @@ that files never pass through Python.
 - **Everything request/response is a BFF call** ("backend for frontend"): Python classes under
   `appcode/bff/` whose methods the page calls as if they were local. `Studio` (models, LoRAs,
   ComfyUI's status, `generate`, `job`, `cancel`, `collected`, and `watch`, the progress stream) and
-  `Legacy` (`list`: what the old server gallery has). `/iguana/bff-docs` lists them.
+  `Legacy` (`list`: what the old server gallery has), and `Writer` (`status`, and `write`, `make` and `adapt`, streams that
+  end with the text model's prompt or style). `/iguana/bff-docs` lists them.
 - **Binary stays plain HTTP**, as routes `service.py` registers in front of pytincture's own:
 
 | Method | Path | Purpose |

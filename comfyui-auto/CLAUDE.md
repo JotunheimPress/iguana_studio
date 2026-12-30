@@ -66,6 +66,7 @@ The old `venv/` (Python 3.12) only ran the classic page and can be deleted.
 | `JOTUNHEIM_USER_ROOT` | `/root/jotunheimPress` (the mount); `~/jotunheimPress` on the host | The user data root; the old gallery, and what `run.py` saves, is `<root>/iguana_studio/gallery/`. Unset in a container: `outputs/`, as before |
 | `IGUANA_STALL_SECONDS` | `600` | How long a running job may go without a step or a new phase before it is stopped (see [Jobs that hang](#jobs-that-hang)). `0` turns it off. |
 | `IGUANA_QUEUE_LIMIT` | `10` | Unfinished jobs one person can have. `0` turns it off. |
+| `IGUANA_TEXT_URL` | `http://koboldcpp:5001` | KoboldCPP, for `services/writer.py`. Empty turns writing with AI off. |
 | `IGUANA_STREAM_BUDGET` | `240` | Seconds a progress stream runs before it hands over to a fresh one (pytincture caps streams at 300 s). |
 
 The startup banner derives its printed URL from the same `PORT` value it binds, so the two can't
@@ -79,6 +80,7 @@ comfyui-auto/
 ├── services/
 │   ├── jobs.py          # job table, the line and its one worker, params_for(), progress view/ETA (was in server.py)
 │   ├── models.py        # per-checkpoint recommended steps/CFG/size (was the page's CKPT_CONFIGS)
+│   ├── writer.py        # prompts, negatives and image styles from KoboldCPP, checked before use
 │   ├── waiting.py       # whose turn it is; waiting jobs on disk (data/queue/<job id>/)
 │   ├── held.py          # finished outputs until their browser has them (data/held/<job id>/)
 │   ├── joblog.py        # data/jobs.log: what ran, who asked, how it ended
@@ -89,7 +91,7 @@ comfyui-auto/
 ├── appcode/             # pytincture modules_path — the page
 │   ├── iguana.py        #   shell: top bar, layout, mode tabs, generate/upload, wiring
 │   ├── ui/              #   browser-only modules (see "The pytincture page")
-│   ├── bff/             #   studio.py (models, jobs, progress stream) · legacy.py (the old gallery, read only)
+│   ├── bff/             #   studio.py (models, jobs, progress stream) · legacy.py (the old gallery, read only) · writer.py (streams: writing outlasts a plain call)
 │   ├── static/          #   served at /istatic: iguana.css, store-folder.js, store.js, zip.js
 │   └── wapyt-*.whl      #   the BROWSER's wapyt (git-ignored; dev_wheel.sh / the Containerfile)
 ├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · test_cancel.py · test_waiting.py · test_queue.py · test_meta.py · test_vram.py · test_held.py · test_leftovers.py · browser.py (storage and page, stand-in ComfyUI) · smoke.py (Playwright)
@@ -213,6 +215,21 @@ kept where the browser runs; the server has no gallery.
   job id in the name matters: ComfyUI reports a cached save again without writing the file.
 - **`tests/browser.py`** is the test for all of this. In it, wait for async conditions with `until()`:
   Playwright's `wait_for_function` takes a promise for a yes.
+
+### Image styles (Generate only)
+
+`IMAGE_STYLES_PLAN.md` has every decision. A style is a look for one model type; the subject is the rail's text box.
+
+- **`ui/style_doc.py`** is the document, its check, the dropdowns' `overrides()`, the fixed template `compile()` and
+  `join_negative()`. The server imports it too, as `appcode.ui.style_doc`: nothing in it may need a browser.
+- **`ui/styles.py`** owns the boxes. Each text is `simple` (follows every change), `ai` or `you` (stays). **What the boxes
+  show is what is sent**, hence `negative_as_is`: without it an empty negative becomes `DEFAULT_NEGATIVE`.
+- **`services/writer.py`** never trusts an answer: the subject's words must be in it, artists' names go, sexual words the user didn't
+  write and any mix with words for someone under 18 are refused. No text of the user's is logged.
+- **`bff/writer.py` streams with a heartbeat**, because pytincture ends a plain call after 30 s (35 s in the page).
+- **The user's styles** are in their own IndexedDB `iguana_styles` or `iguana-data/styles.json`. The gallery's database stays at
+  version 1, so an older Iguana can still open it. Read them through JSON: Pyodide gives `JsNull` for a null, not None.
+- **A starter's id must not change** (`ui/starters.py`): pictures' settings and the page's state hold it.
 
 Traps: BFF modules are re-executed per call (state lives in `services/*`); a `js.window.__x`
 inside a class is name-mangled by Python; `float("140px")` fails where JS `parseFloat` works
@@ -587,6 +604,8 @@ it, add it to `BASES`, a builder under `workflows/` that `text2img`/`img2img` de
 `config_for()` branch, the loader listing in `server.list_checkpoints()` if it isn't a checkpoint,
 and add it to `BASE_ORDER` in `appcode/ui/panels.py` — the picker appends unknown bases after the known ones rather
 than dropping them, so a missed `BASE_ORDER` entry degrades to bad ordering, not a missing group.
+It also needs a record in `appcode/ui/style_doc.py` `TYPES` (a test fails without it) and, to have starters, a place in
+`appcode/ui/starters.py` `FOR`.
 
 ## Flux Kontext (Edit mode) — how it's wired
 

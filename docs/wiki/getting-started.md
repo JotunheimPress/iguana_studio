@@ -95,6 +95,7 @@ starting. A new LAN address needs a restart. If your network isn't trusted, bloc
 | `PORT` | `7862` | The port the app listens on |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Extra host names it answers to |
 | `IGUANA_QUEUE_LIMIT` | `10` | How many unfinished jobs one person can have; `0` for no limit |
+| `IGUANA_TEXT_URL` | `http://koboldcpp:5001` | The KoboldCPP text model that writes prompts and styles; empty turns that off |
 | `COMFYUI_STATE` | `ComfyUI/` in the AI Ecosystem folder | ComfyUI's folder, for deleting its copies of videos |
 | `IGUANA_STREAM_BUDGET` | `240` | Seconds a progress stream runs before handing over to a new one |
 

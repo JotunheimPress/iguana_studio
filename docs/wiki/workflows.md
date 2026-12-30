@@ -69,4 +69,6 @@ Z-Image is the worked example:
 3. Add a `config_for()` branch in `services/models.py`.
 4. If it isn't a checkpoint, list its loader's files in `server.list_checkpoints()`.
 5. Add it to `BASE_ORDER` in `appcode/ui/panels.py`, so the picker groups it in order.
-6. Add a test like `tests/test_zimage.py`.
+6. Say how it likes its prompts written in `TYPES` in `appcode/ui/style_doc.py` (a test fails without it), and add it to `FOR` in
+   `appcode/ui/starters.py` to give it the starter styles.
+7. Add a test like `tests/test_zimage.py`.

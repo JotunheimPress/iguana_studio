@@ -125,7 +125,7 @@ def test_pony_gets_its_tags(kobold):
 def test_a_long_answer_is_cut(kobold):
     kobold.answers = [{"prompt": GOOD + ", rope" * 2000, "negative": ", ".join(f"thing {i}" for i in range(900))}]
     r = writer.write(SUBJECT, style())
-    assert len(r["prompt"]) <= sd.PROMPT_MAX and len(r["negative"]) <= sd.NEGATIVE_MAX
+    assert len(r["prompt"]) <= sd.PROMPT_MAX and "thing 11" in r["negative"] and "thing 12" not in r["negative"]
 
 
 def test_never_sexual_about_the_young(kobold):

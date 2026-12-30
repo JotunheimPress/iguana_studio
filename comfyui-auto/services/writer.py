@@ -24,6 +24,7 @@ ANSWER_S = 120               # one answer
 TURN_S = 30                  # waiting for Iguana's own turn; one request at a time (D-12)
 WRITE_TOKENS, STYLE_TOKENS = 500, 700
 DESCRIPTION_MAX = 2000
+NEGATIVE_TERMS = 12          # of the AI's; it runs on, and each one weakens the others
 KEEP = 0.6                   # of the subject's own words (D-9)
 
 _turn = threading.Lock()
@@ -168,9 +169,10 @@ def _write_prompt(subject: str, style: dict, extras: list[str], negative: bool, 
               f"Write the prompt in {t.words[0]} to {t.words[1]} words, in English. {t.guide}\n"
               "Use the whole style, above all its shot: it says how much of the subject is in the frame."]
     if negative:
-        parts.append("Also write a negative prompt: 5 to 15 short comma-separated terms for what would spoil this picture. "
-                     "Think of other media than this one, a wrong shot (for a full body: cropped, close-up), and faults likely "
-                     "with this subject. Nothing that is in the prompt, and no \"no\" or \"without\"."
+        parts.append("Also write a negative prompt: 4 to 10 short comma-separated terms, only for what is likely to go wrong "
+                     "with this subject in this picture: a wrong shot (for a full body: cropped, close-up), wrong anatomy or "
+                     "parts, things that don't belong there. Not the opposite of the light, colors or mood, nothing that is in "
+                     "the prompt or could be in the picture, and no \"no\" or \"without\"."
                      + (f" Already covered: {style['negative']}." if style["negative"] else ""))
         parts.append('{"prompt": "...", "negative": "..."}')
     else:
@@ -213,7 +215,8 @@ def write(subject: str, style: dict, extras=(), checkpoint: str = "") -> dict:
             _allowed(text)
             text = sd.tagged(_shorten(text, sd.PROMPT_MAX - 60), base, checkpoint)
             neg = out.get("negative")
-            neg = [style["negative"], sd.one_line(neg) if isinstance(neg, str) else ""]
+            neg = sd.split_terms(sd.one_line(neg)) if isinstance(neg, str) else []
+            neg = [style["negative"], ", ".join(neg[:NEGATIVE_TERMS])]
             return {"prompt": text, "by": "ai", "note": "",
                     "negative": sd.join_negative(neg, text, base, checkpoint) if negative else ""}
     except Refused:

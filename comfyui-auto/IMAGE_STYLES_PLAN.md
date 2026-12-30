@@ -89,7 +89,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   right field; the subject is within the first 70 tokens for SDXL; Pony's tags; a negative only for
   the files that read one (D-17), with nothing in it that the prompt asks for (D-16).
 - Needs: nothing
-- Ticket:
+- Ticket: #52
 
 ### [ ] S-2: Styles kept in the browser or the folder
 - Files: `appcode/static/store.js`, `appcode/static/store-folder.js`, `appcode/ui/store.py`, `appcode/ui/transfer.py`, `tests/browser.py`
@@ -99,7 +99,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 - Check: `tests/browser.py`, for both places: add, change, delete, reload; moving to a folder; export and import; the
   gallery's database stays at version 1; an export from before styles still imports; a damaged `styles.json` is never overwritten.
 - Needs: S-1
-- Ticket:
+- Ticket: #53
 
 ### [ ] S-3: The server writes prompts and styles with the text model
 - Files: `services/writer.py` (new), `appcode/bff/writer.py` (new), `run-podman.sh`, `tests/test_writer.py` (new, with a stand-in for KoboldCPP)
@@ -112,7 +112,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   the subject or the medium loses those words; no negative asked for or returned for a file that reads none; a missing one falls back to the simple one's;
   an artist's name goes unless the user wrote it; too-long fields are cut; down, slow and busy give a plain message and the simple prompt.
 - Needs: S-1
-- Ticket:
+- Ticket: #54
 
 ### [ ] S-4: Pick a style, type a subject, read the prompt
 - Files: `appcode/ui/styles.py` (new), `appcode/ui/sidebar.py`, `appcode/ui/panels.py`, `appcode/iguana.py`, `appcode/static/iguana.css`,
@@ -125,7 +125,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   to the stand-in ComfyUI has exactly the text in both boxes; a dropdown replaces its part; changing model type (D-10); Reuse settings, also with the
   style deleted; None gives today's prompt byte for byte; Person and Refine are unchanged. Screenshots looked at.
 - Needs: S-2, S-3
-- Ticket:
+- Ticket: #55
 
 ### [ ] S-5: Make, change and copy styles
 - Files: `appcode/ui/style_editor.py` (new), `appcode/ui/styles.py`, `appcode/static/iguana.css`, `tests/browser.py`
@@ -135,7 +135,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 - Check: `tests/browser.py`: make with AI, change, save, use, copy to another type, delete, export one and import it; a starter can't be changed; no text
   model: Blank still works. Screenshots looked at.
 - Needs: S-4
-- Ticket:
+- Ticket: #56
 
 ### [ ] S-6: The starters, judged on real pictures
 - **Uses the graphics card and the text model: ask first,** and at a time the user picks. Nothing to undo.
@@ -147,21 +147,21 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   subjects, the AI's prompt next to the simple one, with pictures from the same seed; on SDXL also with and
   without the AI's part of the negative. Times written down.
 - Needs: S-5
-- Ticket:
+- Ticket: #57
 
 ### [ ] S-7: Documentation
 - Files: `README.md`, `CLAUDE.md` (with "a new model type needs" gaining D-6's record), `docs/wiki/prompts.md`, `docs/wiki/modes.md`, `docs/wiki/models.md`,
   `docs/wiki/architecture.md`, `docs/wiki/getting-started.md` (the setting)
 - Check: each says what the page does; `docs/publish-wiki.sh --out <dir>` builds.
 - Needs: S-6
-- Ticket:
+- Ticket: #58
 
 ### [ ] S-8: Installed and tried
 - **Changes a running service: ask first.** Undo: tag the current image first and start it again; the older version
   ignores the styles and leaves them where they are (D-14).
 - Check: on the live page, write and generate with one starter for each installed type, and make one style from a description.
 - Needs: S-7
-- Ticket:
+- Ticket: #59
 
 ## Likely failures
 

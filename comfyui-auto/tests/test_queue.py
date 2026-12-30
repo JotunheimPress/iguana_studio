@@ -265,3 +265,101 @@ def test_ended_jobs_are_forgotten_after_a_day():
     jobs.JOBS[a]["ended"] -= 25 * 3600
     jobs.forget([])
     assert [j in jobs.JOBS for j in (a, b, c)] == [False, True, True]
+
+
+# --- what the page is given ---------------------------------------------------------------
+
+ONE, TWO = str(uuid.uuid4()), str(uuid.uuid4())
+
+
+@pytest.fixture
+def studio(comfy, monkeypatch):
+    from bff.studio import Studio
+
+    monkeypatch.setattr(jobs, "params_for", lambda task, f: {"prompt": f["prompt"]})
+    s = Studio()
+    s.add = lambda prompt, browser=ONE: s.generate("text2img", {"prompt": prompt}, [], None, browser)
+    return s
+
+
+def watched(studio, browser, most=50):
+    """What a watch() stream says until it ends."""
+    import asyncio
+
+    async def go():
+        out = []
+        async for ev in studio.watch(browser):
+            out.append(ev)
+            if len(out) >= most:
+                break
+        return out
+    return asyncio.run(go())
+
+
+def test_a_page_sees_its_own_jobs_only(comfy, studio):
+    ids = [studio.add(p, b)["job_id"] for p, b in (("a1", ONE), ("b1", TWO), ("a2", ONE))]
+    until(lambda: comfy.ran, "the first job")
+    first = watched(studio, ONE, most=1)[0]
+    assert first["type"] == "state"
+    assert [(j["id"], j["status"], j["ahead"]) for j in first["jobs"]] == [(ids[0], "running", None), (ids[2], "pending", 2)]
+    assert TWO not in str(first) and ONE not in str(first)
+    for nobody in ("", "nope", None, str(uuid.uuid4())):
+        assert watched(studio, nobody) == [{"type": "state", "jobs": []}, {"type": "idle"}]
+
+
+def test_the_stream_ends_when_all_is_done_and_has_the_results(comfy, studio):
+    comfy.quick = True
+    ids = [studio.add(p)["job_id"] for p in ("a1", "a2")]
+    said = watched(studio, ONE)
+    assert said[-1] == {"type": "idle"}
+    assert {j["id"]: (j["status"], len(j["files"])) for j in said[-2]["jobs"]} == {i: ("done", 1) for i in ids}
+    comfy.idle()
+    assert studio.collected(ids[0]) == {"ok": True}
+    assert [j["id"] for j in watched(studio, ONE)[0]["jobs"]] == [ids[1]]
+
+
+def test_the_stream_hands_over_before_pytincture_cuts_it(comfy, studio, monkeypatch):
+    monkeypatch.setenv("IGUANA_STREAM_BUDGET", "0")
+    studio.add("a1")
+    assert [e["type"] for e in watched(studio, ONE)] == ["state", "continue"]
+
+
+def test_the_limit_is_said(comfy, studio):
+    for n in range(jobs.LIMIT):
+        assert studio.add(f"a{n}")["ok"]
+    r = studio.add("more")
+    assert r == {"ok": False, "error": "You have 10 jobs in the queue already. Wait for one to finish, or cancel one."}
+    assert studio.add("b1", TWO)["ok"]
+
+
+def test_a_signed_in_person_is_one_in_every_browser(comfy, studio, monkeypatch):
+    from services import who
+
+    monkeypatch.setattr(jobs, "LIMIT", 2)
+    token = who._who.set("wren")
+    try:
+        assert [studio.add("a", b)["ok"] for b in (ONE, TWO, TWO)] == [True, True, False]
+    finally:
+        who._who.reset(token)
+    assert studio.add("a", ONE)["ok"]                    # the same browser, not signed in
+
+
+@pytest.mark.parametrize("old", ["", None, "nope", 7])
+def test_a_page_from_before_the_queue_is_told_to_reload(comfy, studio, old):
+    assert studio.add("a", old) == {"ok": False, "error": "Iguana was updated: reload the page."}
+
+
+def test_a_full_disk_is_said_to_the_page(comfy, studio, monkeypatch):
+    def full(_entry):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(waiting, "_write", full)
+    assert studio.add("a") == {"ok": False, "error": "The server could not queue this job: No space left on device."}
+
+
+def test_memory_is_not_freed_between_two_jobs(comfy, studio, monkeypatch):
+    from services import vram
+
+    monkeypatch.setattr(client, "queue_busy", lambda: False)
+    monkeypatch.setattr(client, "free_memory", lambda: pytest.fail("unloaded under a job"))
+    studio.add("a1")
+    assert studio.free_memory() == {"ok": False, "error": vram.BUSY}

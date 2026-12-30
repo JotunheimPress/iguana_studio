@@ -262,6 +262,15 @@ def start(job_id: str, task: str, params: dict, images: list[Path] | None = None
         LINE.lock.notify_all()
 
 
+def for_browser(browser: str) -> list[dict]:
+    """One browser's jobs, as `view()` with the id: the running one, those that wait in the order
+    they will run, then the ended ones it has not collected."""
+    out = [{"id": i, **view(i)} for i, j in list(JOBS.items()) if browser and j["browser"] == browser]
+    rank = {"running": 0, "pending": 1}
+    return sorted((j for j in out if j["status"] != "not_found"),
+                  key=lambda j: (rank.get(j["status"], 2), j.get("ahead") or 0, j["created"]))
+
+
 def unfinished() -> bool:
     """Whether any job, anyone's, waits or runs."""
     with LINE.lock:

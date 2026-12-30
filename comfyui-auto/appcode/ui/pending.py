@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import json
 import time
+import uuid
 
 import js
 
 KEY = "iguana.jobs"
+BROWSER = "iguana.browser"
 QUIET = 15                       # seconds; the progress stream speaks every 5
 
 
@@ -29,6 +31,24 @@ def _save(entries: list[dict]) -> None:
         js.localStorage.setItem(KEY, json.dumps(entries))
     except Exception:  # noqa: BLE001 - no storage: this tab still follows its own job
         pass
+
+
+_unsaved = ""
+
+
+def browser_id() -> str:
+    """This browser's random id, made once. The server finds the browser's jobs by it, so it is
+    as secret as a job id. Without storage it lasts as long as the page."""
+    global _unsaved
+    try:
+        found = js.localStorage.getItem(BROWSER)
+        if found:
+            return str(found)
+        js.localStorage.setItem(BROWSER, _unsaved or str(uuid.uuid4()))
+        return str(js.localStorage.getItem(BROWSER))
+    except Exception:  # noqa: BLE001 - no storage
+        _unsaved = _unsaved or str(uuid.uuid4())
+        return _unsaved
 
 
 def orphans() -> list[str]:

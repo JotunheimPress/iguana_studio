@@ -4,6 +4,7 @@
 """
 import json
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -125,7 +126,7 @@ def test_generate_saves_the_seed_it_picked(monkeypatch, gallery):
     monkeypatch.setattr(jobs, "start", lambda job_id, task, params, images, record=None, **kw:
                         started.update(params=params, record=record))
     r = Studio().generate("text2img", {"prompt": "a cube", "checkpoint": "x.safetensors",
-                                       "seed": "-1", "steps": "4"}, [], UI)
+                                       "seed": "-1", "steps": "4"}, [], UI, str(uuid.uuid4()))
     assert r["ok"], r
     seed = started["record"]["settings"]["seed"]
     assert seed >= 0 and started["params"]["seed"] == seed

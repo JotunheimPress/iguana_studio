@@ -226,6 +226,6 @@ def test_the_proxys_name_reaches_the_job(monkeypatch, sent, name):
     monkeypatch.setattr(jobs, "start", lambda *a, by="", **k: got.append(by))
     web = TestClient(service.app, base_url="http://localhost")
     r = web.post("/iguana/classcall/bff/studio.py/Studio/generate", headers={"Origin": "http://localhost", **({"Remote-User": sent} if sent else {})},
-                 json={"args": ["text2img", {"prompt": "a cat"}], "kwargs": {}})
+                 json={"args": ["text2img", {"prompt": "a cat"}], "kwargs": {"browser": "0b0e3bd6-6a3e-4b0c-9d5c-3f1f0f6a7c11"}})
     assert r.status_code == 200, r.text
     assert got == [name] and who.name() == ""

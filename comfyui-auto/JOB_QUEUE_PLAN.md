@@ -101,7 +101,7 @@ None.
 - Ticket: #46
 - Done 2026-12-30: pytest tests → 368 passed (16 new in test_queue.py), 30 runs in a row; tests/browser.py → PASS, 54 checks.
 
-### [ ] S-4: The server's side of the page: adding, the limit, one stream
+### [x] S-4: The server's side of the page: adding, the limit, one stream
 - Files: `appcode/bff/studio.py`, `run-podman.sh` (passes `IGUANA_QUEUE_LIMIT` when set), `tests/test_queue.py`, `tests/test_run_podman.py`
 - Interfaces: `Studio.generate(task, fields, upload_ids, ui, browser)`. `Studio.watch(browser)` streams
   `{"type": "state", "jobs": [view + id]}`, in running order, when anything changes and at least every 5 s; `{"type": "continue"}` at
@@ -113,6 +113,7 @@ None.
   signed-in person's limit covers all their browsers; no browser id or prompt in the job log.
 - Needs: S-3
 - Ticket: #47
+- Done 2026-12-30: pytest tests → 380 passed (12 new); tests/browser.py → PASS, 54 checks.
 
 ### [ ] S-5: The page: a list of jobs, and Generate that stays usable
 - Files: `appcode/iguana.py`, `appcode/ui/jobs.py`, `appcode/ui/pending.py`, the stylesheet, `appcode/bff/studio.py` (`follow()` goes), `tests/browser.py`, `tests/smoke.py`

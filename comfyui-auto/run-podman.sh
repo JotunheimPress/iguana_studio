@@ -113,6 +113,7 @@ podman run -d \
   -e JOTUNHEIM_USER_ROOT=/root/jotunheimPress \
   -v "$SCRIPT_DIR/data:/app/data:z" \
   ${VIDEO_ARGS[@]+"${VIDEO_ARGS[@]}"} \
+  ${IGUANA_QUEUE_LIMIT:+-e "IGUANA_QUEUE_LIMIT=$IGUANA_QUEUE_LIMIT"} \
   "$IMAGE"
 
 echo ""

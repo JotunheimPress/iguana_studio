@@ -3,7 +3,8 @@
 Iguana has no login of its own. Behind a proxy that signs people in (Authelia and others), the
 proxy adds their name as `Remote-User`; a request straight from the local network has none. It is a
 note for the job log (services/joblog.py) and nothing may be decided by it: anyone who can reach
-the port directly can send the header too.
+the port directly can send the header too. The one exception is `person()`, which says who takes
+turns in the job queue: a false name there gains a place in line, never someone's jobs or pictures.
 """
 from __future__ import annotations
 
@@ -18,6 +19,11 @@ _who: ContextVar[str] = ContextVar("iguana_who", default="")
 def name() -> str:
     """The name on the request being answered, or ""."""
     return _who.get()
+
+
+def person(browser: str) -> str:
+    """Who takes turns: the signed-in name, in whichever browser, or else the browser."""
+    return f"name:{name()}" if name() else f"browser:{browser}"
 
 
 class Caller:

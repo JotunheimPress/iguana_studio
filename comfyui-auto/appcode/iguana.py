@@ -18,6 +18,7 @@ from ui.gallery import GalleryView, ItemMenu, gallery_html, save_as
 from ui.jobs import JobView, output_html
 from ui.loras import LORA_MODES, LoraStack
 from ui.panels import Panels, panels_html
+from ui.pending import browser_id
 from ui.place import Place, notice_html
 from ui.prompt import SIDEBAR_UNUSED, active_prompt
 from ui.sidebar import Sidebar, sidebar_html
@@ -312,7 +313,7 @@ class Iguana(MainWindow):
                 ui["values"].update(self.sidebar.values())
             if mode in LORA_MODES:
                 ui["loras"] = [dict(e) for e in self.loras.stack]
-            r = await Studio().generate_async(TASK[mode], fields, ids, ui)
+            r = await Studio().generate_async(TASK[mode], fields, ids, ui, browser_id())
         except Exception as exc:  # noqa: BLE001 - upload/network failure → error card
             r = {"ok": False, "error": str(exc)}
         if not r.get("ok"):

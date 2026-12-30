@@ -41,6 +41,7 @@ def _empty_line():
         jobs.LINE.waiting.clear()
         jobs.LINE.last_started.clear()
         jobs.LINE.comfy_down = False
+    jobs.JOBS.clear()
 
 
 @pytest.fixture

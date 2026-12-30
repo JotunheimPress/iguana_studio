@@ -132,7 +132,7 @@ async def reuse_checks(pg, problems: list[str]) -> None:
 
 async def gallery_checks(pg, problems: list[str]) -> None:
     """The new output is in this browser's gallery: its menu and the viewer work there."""
-    await pg.click(".gallery-title")
+    await pg.click("[data-screen=gallery]")
     try:
         await pg.wait_for_function("document.querySelector('.gthumb')?.naturalWidth > 0", timeout=20_000)
     except Exception:  # noqa: BLE001
@@ -146,7 +146,7 @@ async def gallery_checks(pg, problems: list[str]) -> None:
     if await pg.is_visible("#item-menu"):
         problems.append("item menu did not close on Escape")
     await viewer_checks(pg, problems)
-    await pg.click(".gallery-title")
+    await pg.click("[data-screen=generate]")
 
 
 async def vram_checks(pg, problems: list[str]) -> None:
@@ -199,13 +199,13 @@ async def main() -> int:
             await pg.screenshot(path=str(SHOTS / f"mode-{mode}.png"))
         await pg.click('.mode-tab[data-mode="generate"]')
 
-        await pg.click(".gallery-title")
+        await pg.click("[data-screen=gallery]")
         await pg.wait_for_function("document.getElementById('gallery-inner').children.length > 0",
                                    timeout=20_000)
         await pg.screenshot(path=str(SHOTS / "gallery.png"))
         if await pg.locator(".gallery-item").count():
             problems.append("a new browser's gallery is not empty")
-        await pg.click(".gallery-title")
+        await pg.click("[data-screen=generate]")
 
         await vram_checks(pg, problems)
 

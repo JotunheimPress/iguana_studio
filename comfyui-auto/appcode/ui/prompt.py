@@ -18,10 +18,7 @@ PROMPT_FIELDS = [
 SAVED_PROMPT_FIELDS = [*PROMPT_FIELDS, "neg-prompt"]
 
 # Modes whose prompt does not come from the sidebar, and what the preview says instead.
-SIDEBAR_UNUSED = {
-    "edit": "Edit uses the Instruction box — the sidebar is not used.",
-    "animate": "Animate uses the Motion box — the sidebar is not used.",
-}
+SIDEBAR_UNUSED = ("edit", "animate")      # they carry their own box
 
 
 def _get(fields: dict, key: str) -> str:

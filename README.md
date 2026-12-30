@@ -30,14 +30,14 @@ Any result can be sent straight into Refine, Edit or Animate.
 **Keep pressing Generate.** Each press adds a job to a list, where you can cancel any of them. The server runs one
 at a time, and people sharing it take turns, so nobody waits for all of someone else's ten.
 
-The sidebar is prompt-first: you write the subject, and the dropdowns (art style, setting,
+The form is prompt-first: you write the subject, and the dropdowns (art style, setting,
 lighting, camera, clothing, pose, focus, expression, eye colour) only *add* to it. All are off by
 default, so a fresh session generates exactly what you typed, and the composed prompt is shown
 live. Prompts can be saved and reused.
 
 In Generate, an **image style** holds the look (kind of photo or medium, shot, lens, light…) for one type of model. You
 type a subject, and a local text model writes the prompt and its negative from both, for you to read and change before
-it is sent. Iguana comes with starters, and writes new styles from a description.
+it is sent. Iguana comes with starters, shown with samples under **Styles**, and writes new styles from a description.
 
 **What you make stays on your own computer.** Images, videos, their settings and your saved prompts
 are kept where your browser runs: in `Pictures/Iguana Studio`, a folder you choose in Chrome, Edge or

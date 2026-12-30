@@ -156,6 +156,8 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 - Done 2026-12-30: 73 pictures without errors, all 17 prompts written by the AI; the user looked through them: "those are excellent". Times and findings are in the plan.
 
 ### [x] S-9: A style guide in the app
+- Changed 2026-12-30: the guide is now the **Styles** screen, with a card and a window per style; the user found the panel a poor
+  design and asked for the look Whimsy and npc_maker share.
 - Added 2026-12-30 at the user's request ("add this to the app as a user reference and summarize each style as a guide"). Built before S-7 is ticked.
 - Files: `appcode/ui/style_guide.py` (new), `appcode/static/samples/*.webp` (S-6's pictures, made smaller), `appcode/ui/styles.py`, `appcode/ui/common.py`,
   `appcode/static/iguana.css`, `tests/test_style_doc.py`, `tests/browser.py`, `docs/wiki/prompts.md`

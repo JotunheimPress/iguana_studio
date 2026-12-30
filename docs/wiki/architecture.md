@@ -35,12 +35,12 @@ comfyui-auto/
 │   ├── meta.py     # each output's settings record
 │   └── vram.py     # the card's GPU memory, from ComfyUI and the AMD driver
 ├── appcode/        # the page (pytincture's modules_path)
-│   ├── iguana.py   #   the shell: top bar, layout, mode tabs, generate, upload
-│   ├── ui/         #   prompt, modifiers, sidebar, styles, LoRAs, panels, jobs, gallery, viewer,
+│   ├── iguana.py   #   the page: generate, upload, and the wiring
+│   ├── ui/         #   shell (menu, screens, windows), prompt, modifiers, sidebar, styles, LoRAs, panels, jobs, gallery, viewer,
 │   │               #   store (the gallery's storage), place (the folder), transfer (export, import)
 │   ├── bff/        #   studio.py (models, jobs, the progress stream), legacy.py (the old gallery),
 │   │               #   writer.py (prompts and styles from the text model)
-│   └── static/     #   iguana.css; store.js, store-folder.js, zip.js: storage and export
+│   └── static/     #   studio.css, samples/; store.js, store-folder.js, zip.js: storage and export
 ├── client.py       # ComfyUI's API: queue, websocket progress, /history, downloads
 ├── workflows/      # one builder per mode and model family (see Workflow graphs)
 ├── run.py          # the CLI

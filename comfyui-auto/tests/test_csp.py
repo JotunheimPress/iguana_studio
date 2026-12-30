@@ -11,7 +11,7 @@ OURS = backend.SERVICE_CONTENT_SECURITY_POLICY
 
 def test_the_page_allows_blobs_and_nothing_else_changes():
     web = TestClient(service.app, base_url="http://localhost")
-    for path in ("/iguana/", "/api/health", "/istatic/iguana.css"):
+    for path in ("/iguana/", "/api/health", "/istatic/studio.css"):
         got = web.get(path).headers["content-security-policy"]
         assert "img-src 'self' data: https: blob:; media-src 'self' blob:;" in got, path
         assert got.replace(" blob:; media-src 'self' blob:;", ";", 1) == OURS, path

@@ -34,7 +34,7 @@ def _clean(stack) -> list[dict]:
 
 
 def loras_html() -> str:
-    return ('<div id="lora-section"><div class="section-label">LoRAs</div>'
+    return ('<div class="ig-sec" id="lora-section"><h2>LoRAs</h2>'
             '<div id="lora-list"></div>'
             '<button class="lora-add" id="lora-add" type="button">+ Add LoRA</button>'
             '<div class="lora-note" id="lora-note"></div></div>')

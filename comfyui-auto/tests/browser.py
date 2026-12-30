@@ -556,7 +556,7 @@ async def page(ctx, url: str, before: str = "", place: str = "browser", legacy: 
 
 
 async def loaded(pg) -> None:
-    await pg.wait_for_function("document.querySelectorAll('#g-checkpoint option').length > 0 && window.iguanaStore"
+    await pg.wait_for_function("document.querySelector('#g-checkpoint option:not([value=\"\"])') && window.iguanaStore"
                                " && !/loading/.test(document.getElementById('gallery-count').textContent)"
                                " && /connected/.test(document.getElementById('status-label').textContent)", timeout=45_000)
     await pg.evaluate("window.S = window.iguanaStore; window.names = async () => (await S.items()).map(i => i.name); 0")
@@ -594,7 +594,7 @@ async def pending(pg) -> list[str]:
 
 
 async def open_gallery(pg) -> None:
-    await pg.click(".gallery-title")
+    await pg.click("[data-screen=gallery]")
     await pg.wait_for_selector("#gallery-grid.open")
 
 
@@ -711,7 +711,10 @@ async def page_waits_for_the_folder(ctx, url, server, place):
     same("is not saved yet" in await pg.text_content(".output-warn"), True, "warning")
     job, = await pending(pg)
     same(job in server.held(), True, "held")
+    await open_gallery(pg)
     await pg.click("#gallery-place-btn")
+    await saved(pg, 2)
+    await pg.click("[data-screen=generate]")
     await saved(pg, 2)
     same((await pg.is_hidden("#store-notice"), await pg.is_hidden(".output-warn")), (True, True), "notices gone")
 
@@ -739,6 +742,7 @@ async def page_moves_to_a_folder_later(ctx, url, server, place):
     await pg.click("#store-notice [data-place=dismiss]")
     await generate(pg, "one")
     before = await saved(pg, 1)
+    await open_gallery(pg)
     await pg.click("#gallery-place-btn")
     await until(pg, "async () => await S.state() === 'folder' && !await S.leftInBrowser() && (await S.items()).length === 1")
     same((await pg.evaluate("names()"), (await pg.evaluate("n => S.meta(n)", before[0]))["task"]), (before, "text2img"), "moved")
@@ -1019,6 +1023,7 @@ async def everything(pg) -> dict:
 async def exported(pg, parts: int = 1) -> list[Path]:
     files = []
     pg.on("download", files.append)
+    await open_gallery(pg)
     await pg.click("#gallery-export")
     for _ in range(200):
         if len(files) == parts:
@@ -1153,6 +1158,7 @@ async def page_exports_in_parts(ctx, url, server, place):
     await give(two, *parts)
     await toast_says(two, "Added 3 items. 2 were already here.")
     same(await everything(two), before, "all parts")
+    await open_gallery(two)
     same(await two.is_hidden("#gallery-export"), True, "a folder has no Export")
     await other.close()
 
@@ -1336,7 +1342,7 @@ async def page_reuses_a_style(ctx, url, server, place):
     for tab_ in ("person", "refine", "edit"):
         await pg.click(f".mode-tab[data-mode={tab_}]")
         same((await pg.is_visible("#st-pick"), await pg.is_visible("#st-boxes"), await pg.is_visible("#preview-box"), await pg.is_visible("#f-pose")),
-             (False, False, True, True), tab_)
+             (False, False, tab_ != "edit", tab_ != "edit"), tab_)   # Edit has a box of its own
     same(await pg.text_content("#prompt-label"), "Prompt", "label")
     await pg.click(".mode-tab[data-mode=generate]")
     same((await pg.is_visible("#st-boxes"), await pg.input_value("#st-style")), (True, STARTER), "back in Generate")
@@ -1541,32 +1547,104 @@ async def page_style_editor_waits_safely(ctx, url, server, place):
 
 
 @check()
-async def page_has_a_style_guide(ctx, url, server, place):
+async def page_has_a_styles_screen(ctx, url, server, place):
     pg = await page(ctx, url)
     await model(pg, SDXL)
+    await pg.evaluate("s => S.saveStyle(s)", STYLE)
+    await pg.reload()
+    await loaded(pg)
+    await model(pg, SDXL)
     await pg.click("#st-guide")
-    same(await pg.eval_on_selector_all(".sg-look h3", "e => e.length"), 9, "eight looks and the comparison")
-    same(await pg.eval_on_selector_all(".sg-mine", "e => [...new Set(e.map(x => x.dataset.base))]"), ["SDXL"], "the picked model's")
-    await until(pg, "async () => { const i = document.querySelector('#sg-editorial-portrait img'); return i.complete && i.naturalWidth > 300; }")
+    cards = "e => e.map(x => x.dataset.sgOpen)"
+    got = await pg.eval_on_selector_all("[data-sg-open]", cards)
+    same((got[0], len(got), sum(g.endswith("-sdxl") for g in got)), ("s1", 9, 8), "the user's own, then the picked model's starters")
+    await until(pg, "async () => { const i = document.querySelector('.ig-card img'); return i.complete && i.naturalWidth > 300; }")
+    await shot(pg, "styles")
+    # A window for each, over the page, with the same look for the other model types.
+    await pg.click("[data-sg-open=starter-product-macro-sdxl]")
+    same(await pg.evaluate("getComputedStyle(document.querySelector('.ig-modal-veil:not([hidden])')).position"), "fixed", "over the page")
+    await until(pg, "async () => { const i = document.querySelector('.sg-big'); return i.complete && i.naturalWidth > 300; }")
     await pg.wait_for_timeout(300)
-    await shot(pg, "guide")
-    await pg.click("[data-sg-to=sg-ai]")
-    await until(pg, "async () => [...document.querySelectorAll('#sg-ai img')].slice(0, 4).every(i => i.complete && i.naturalWidth > 300)")
-    await shot(pg, "guide-ai")
-    await pg.click("[data-sg-use=product-macro]")
-    await pg.wait_for_selector("#sg", state="hidden")
-    same((await pg.input_value("#st-style"), await pg.evaluate("document.activeElement.id")), ("starter-product-macro-sdxl", "f-extra"), "picked")
-    await pg.set_viewport_size({"width": 390, "height": 780})
-    await pg.evaluate("document.getElementById('st-guide').click()")
-    same(await pg.evaluate("document.querySelector('.sg-panel').scrollWidth <= 390 && document.getElementById('sg-body').scrollWidth <= 390"), True, "fits a phone")
-    await until(pg, "async () => { const i = document.querySelector('#sg-product-macro img'); return i.complete && i.naturalWidth > 300; }")
-    await shot(pg, "guide-phone")
+    await shot(pg, "style-window")
+    await pg.click(".sg-type[data-sg-type=Z-Image]")
+    same("z-image" in await pg.get_attribute(".sg-big", "src"), True, "the other type's picture")
     await pg.keyboard.press("Escape")
-    await pg.wait_for_selector("#sg", state="hidden")
-    await pg.set_viewport_size({"width": 1280, "height": 720})
+    await pg.wait_for_selector(".sg-window", state="detached")
+    same(await pg.evaluate("document.getElementById('ig-app').inert"), False, "the page can be used again")
+    await pg.click(".ig-pill[data-sg-type=SDXL]")
+    await pg.click("[data-sg-open=s1]")
+    same((await pg.text_content(".sg-window h2"), await pg.locator(".sg-window img").count()), (STYLE["name"], 0), "the user's own")
+    await shot(pg, "style-window-own")
+    await pg.click("[data-sg-edit]")
+    same(await pg.input_value("#se-name"), STYLE["name"], "its editor")
+    size = await pg.input_value("#g-width")
+    await pg.fill("#se-width", "512")
+    await pg.click("#se-save")
+    await toast_says(pg, "Saved “")
+    same((await pg.input_value("#st-style"), await pg.input_value("#g-width")), ("", size), "Generate keeps what it had")
+    await pg.reload()
+    await loaded(pg)
+    await pg.wait_for_selector(".ig-pill.on[data-sg-type=SDXL]")       # the models come after the screen
+    await pg.click("[data-sg=ai]")
+    await until(pg, "async () => { const i = document.querySelector('.sg-pairs img'); return i?.complete && i.naturalWidth > 300; }")
+    await pg.wait_for_timeout(300)
+    await shot(pg, "styles-ai")
+    await pg.click("[data-close]")
+    # Using one leads to Generate, with a model of its type.
+    await pg.click("[data-sg-open=starter-product-macro-sdxl]")
+    await pg.click(".sg-window [data-sg-use]")
+    await pg.wait_for_function("document.activeElement.id === 'f-extra'")
+    same((await pg.input_value("#st-style"), await pg.is_visible("#ctrl-generate")), ("starter-product-macro-sdxl", True), "picked")
     await model(pg, SD15)
-    await pg.click("#st-guide")
-    same((await pg.is_disabled("[data-sg-use=film-still]"), await pg.text_content("#sg-base")), (True, "there are no starters for SD 1.5"), "SD 1.5")
+    await pg.click("[data-screen=styles]")
+    same((await pg.locator("[data-sg-open]").count(), "There are no starters for SD 1.5" in await pg.text_content("#sg-cards")), (0, True), "SD 1.5")
+    await pg.click(".ig-pill[data-sg-type=SDXL]")
+    await pg.click("[data-sg-use=starter-film-still-sdxl]")
+    await pg.wait_for_function("document.getElementById('st-style').value === 'starter-film-still-sdxl'")
+    same((await pg.input_value("#g-checkpoint"), await pg.is_visible("#ctrl-generate")), (SDXL, True), "its model is picked too")
+    await pg.click("[data-screen=styles]")
+    await pg.set_viewport_size({"width": 390, "height": 780})
+    same(await pg.evaluate("document.documentElement.scrollWidth <= 390 && document.querySelector('[data-view=styles]').scrollWidth <= 390"), True, "fits a phone")
+    await shot(pg, "styles-phone")
+    await pg.click("[data-sg-open=starter-film-still-sdxl]")
+    same(await pg.evaluate("document.querySelector('.ig-modal:has(.sg-window)').scrollWidth <= 390"), True, "its window fits too")
+    await pg.wait_for_timeout(400)
+    await shot(pg, "style-window-phone")
+
+
+@check()
+async def page_has_screens(ctx, url, server, place):
+    # A browser may hold a stylesheet from before this look; the page must not ask for that one.
+    await ctx.route("**/istatic/iguana.css*", lambda r: r.fulfill(body="", content_type="text/css"))
+    pg = await page(ctx, url)
+    same(await pg.evaluate("getComputedStyle(document.querySelector('.ig-app')).display"), "flex", "the current stylesheet")
+    same(await pg.evaluate("location.hash"), "#/generate", "the address")
+    await pg.evaluate("document.getElementById('sb').scrollTop = 500")
+    await pg.click("[data-screen=animate]")
+    same(await pg.evaluate("document.getElementById('sb').scrollTop"), 0, "from the top")
+    same((await pg.is_visible("#ctrl-animate"), await pg.is_visible("#prompt-card"), await pg.text_content("#mode-title")),
+         (True, False, "Animate a picture"), "a mode")
+    await pg.click("[data-screen=gallery]")
+    same((await pg.is_visible("#gallery-grid"), await pg.is_visible("#output-area"), await pg.is_visible("#top-gen-btn")),
+         (True, False, False), "the gallery")
+    await pg.go_back()
+    await pg.wait_for_selector("#ctrl-animate")
+    await pg.go_forward()
+    await pg.wait_for_selector("#gallery-grid.open")
+    await pg.click("[data-theme=moss]")
+    await pg.reload()
+    await loaded(pg)
+    same((await pg.is_visible("#gallery-grid"), await pg.get_attribute("html", "data-ptheme")), (True, "moss"), "the address and the colours stay")
+    await pg.set_viewport_size({"width": 390, "height": 780})
+    same(await pg.is_visible("[data-screen=generate]"), False, "the menu is away on a phone")
+    await pg.click("#ig-burger")
+    await pg.click("[data-screen=generate]")
+    await pg.wait_for_selector("#f-extra")
+    same((await pg.is_visible("#free-btn"), await pg.evaluate("getComputedStyle(document.getElementById('f-extra')).fontSize")),
+         (True, "16px"), "Free memory, and a field a phone doesn't zoom to")
+    same(await pg.evaluate("document.documentElement.scrollWidth <= 390 && document.getElementById('workspace').scrollWidth <= 390"), True, "fits a phone")
+    await pg.wait_for_timeout(400)
+    await shot(pg, "phone")
 
 
 @check(own=True)
@@ -1603,6 +1681,7 @@ async def page_copies_the_old_gallery(ctx, url, server, place):
     await pg.click("#store-notice [data-move=later]")
     await pg.reload()
     await loaded(pg)
+    await open_gallery(pg)
     await pg.wait_for_selector("#gallery-copy:not([hidden])")
     same(await pg.is_hidden("#store-notice"), True, "asked once")
     # One of the three can't be fetched at first.
@@ -1661,7 +1740,9 @@ async def page_works_over_plain_http(ctx, url, server, place):
     lan = url.replace("localhost", "lan.test").replace("127.0.0.1", "lan.test")
     pg = await page(ctx, lan)
     same(await pg.evaluate("window.isSecureContext"), False, "plain http")
+    await open_gallery(pg)
     same((await pg.is_hidden("#store-notice"), await pg.is_hidden("#gallery-place-btn")), (True, True), "no folder is offered")
+    await pg.click("[data-screen=generate]")
     await generate(pg, "from the tablet")
     await saved(pg, 1)
     before = await everything(pg)

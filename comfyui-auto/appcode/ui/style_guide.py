@@ -1,4 +1,7 @@
-"""The style guide: what each starter is for, with a picture for each model type (IMAGE_STYLES_PLAN.md S-9).
+"""The Styles screen: every style as a card, and a window for each with what it is for (IMAGE_STYLES_PLAN.md S-9).
+
+It shows one model type at a time, at first the picked model's. Using a style of another type picks a
+model of that type too.
 
 The pictures are static/samples/<kind>-<look>-<type>.webp, all drawn from SEED with the models in DRAWN_WITH:
 `starter` is the simple version for the look's own subject; `simple` and `ai` are the two for COMPARED.
@@ -7,8 +10,12 @@ from __future__ import annotations
 
 import js
 
-from ui.common import by_id, esc, page_inert, proxy, toast
+from wapyt import message
+
+from ui.common import by_id, esc, proxy, spawn, toast
+from ui.shell import Modal
 from ui.starters import FOR, LOOKS, starter_id
+from ui.style_doc import TYPES
 
 FILES = {"FLUX.2": "flux2", "Z-Image": "z-image", "FLUX": "flux", "SDXL": "sdxl"}
 NAMES = {"FLUX": "FLUX.1"}                       # the page's other lists say FLUX
@@ -41,7 +48,7 @@ GUIDE = {
         "subject": "a lone oak on a hill above a winding river",
         "summary": "A wide view in low, warm sun, with long shadows, mist far off and sharpness from front to back.",
         "good": "Nature, travel, places and backdrops.",
-        "tip": "Name one main thing and what lies behind it. A short subject can be misread here, so Write prompt helps: see the bridge below."},
+        "tip": "Name one main thing and what lies behind it. A short subject can be misread here, so Write prompt helps: see What the AI adds."},
     "product-macro": {
         "subject": "a mechanical wristwatch with a leather strap",
         "summary": "One object, close up on plain grey, with soft light that shows what it is made of.",
@@ -68,102 +75,183 @@ COMPARED = [
 ]
 
 
-def _picture(kind: str, look: str, base: str, label: str, mark: bool = False) -> str:
-    src = f"/istatic/samples/{kind}-{look}-{FILES[base]}.webp"
-    alt = f"{LOOKS[look]['name']}, {label}"
-    w, h = LOOKS[look]["size"]                   # holds its place until it is loaded
-    return (f'<figure class="sg-pic{" sg-mine" if mark else ""}" data-base="{esc(base)}"><a href="{src}" target="_blank" rel="noopener">'
-            f'<img loading="lazy" width="{w}" height="{h}" src="{src}" alt="{esc(alt)}"></a><figcaption>{esc(label)}</figcaption></figure>')
+def _src(kind: str, look: str, base: str) -> str:
+    return f"/istatic/samples/{kind}-{look}-{FILES[base]}.webp"
 
 
-def _look(look: str) -> str:
-    g, d = GUIDE[look], LOOKS[look]
-    made_of = "; ".join(p for p in (d["shot"], d.get("lens", ""), ", ".join(d["lighting"])) if p)
-    w, h = d["size"]
+def type_name(base: str) -> str:
+    return NAMES.get(base, base)
+
+
+def screen_html() -> str:
     return (
-        f'<section class="sg-look" id="sg-{look}"><div class="sg-head"><h3>{esc(d["name"])}</h3>'
-        f'<button class="se-btn" data-sg-use="{look}">Use this style</button></div><p class="sg-summary">{esc(g["summary"])}</p>'
-        f'<div class="sg-pics">{"".join(_picture("starter", look, b, NAMES.get(b, b)) for b in FOR)}</div>'
-        f'<dl><dt>Good for</dt><dd>{esc(g["good"])}</dd><dt>Tip</dt><dd>{esc(g["tip"])}</dd>'
-        f'<dt>Made of</dt><dd>{esc(made_of)}. {w} × {h}.</dd><dt>Subject typed</dt><dd>{esc(g["subject"])}</dd></dl></section>')
+        '<div class="ig-page"><div class="ig-hero"><div class="ig-kicker">looks · shots · light</div>'
+        '<h1 class="ig-h1 big">Pick a look. <em>Type only the subject.</em></h1>'
+        '<p class="ig-lead">A style holds the kind of picture, the shot, the lens, the light and the colors. '
+        'You say who or what is in it, and the AI can write the prompt.</p><div class="ig-btns">'
+        '<button type="button" class="ig-btn primary" data-sg="new"><i class="mdi mdi-creation-outline"></i>New style</button>'
+        '<button type="button" class="ig-btn" data-sg="import"><i class="mdi mdi-upload-outline"></i>Import a style…</button>'
+        '<button type="button" class="ig-btn" data-sg="ai"><i class="mdi mdi-compare"></i>What the AI adds</button></div></div>'
+        '<div class="ig-pills" id="sg-types" role="group" aria-label="Model type"></div><div id="sg-cards"></div></div>')
 
 
-def _compared(look: str, subject: str, text: str) -> str:
-    pics = "".join(_picture(kind, look, base, f"{base}, {name}") for base in ("FLUX.2", "SDXL")
-                   for kind, name in (("simple", "simple"), ("ai", "written by the AI")))
-    return f'<h4>{esc(LOOKS[look]["name"])}: “{esc(subject)}”</h4><p>{esc(text)}</p><div class="sg-pics">{pics}</div>'
+def _card(style: dict, mine: bool) -> str:
+    look, base = style["look"], style["base"]
+    art = (f'<span class="ig-card-letter">{esc(style["name"][:1].upper())}</span>' if mine else
+           f'<img src="{_src("starter", look, base)}" alt="">')
+    about = ", ".join(p for p in (style["medium"], style["shot"]) if p) if mine else GUIDE[look]["good"]
+    return (f'<article class="ig-card"><button type="button" class="ig-card-open" data-sg-open="{esc(style["id"])}" '
+            f'aria-label="{esc(style["name"])}"><span class="ig-card-art">{art}</span><span class="ig-card-foot">'
+            f'<b>{esc(style["name"])}</b><span>{esc(about)}</span></span></button>'
+            f'<button type="button" class="ig-card-pill" data-sg-use="{esc(style["id"])}" '
+            f'aria-label="Use {esc(style["name"])}">Use →</button></article>')
 
 
-def _html() -> str:
-    jump = "".join(f'<button class="sg-jump" data-sg-to="sg-{k}">{esc(d["name"])}</button>' for k, d in LOOKS.items())
-    return (
-        '<div class="se-panel sg-panel" role="dialog" aria-modal="true" aria-labelledby="sg-title">'
-        '<div class="se-top"><h2 id="sg-title">Style guide</h2><span class="se-base" id="sg-base"></span>'
-        '<button class="iv-btn iv-close" id="sg-close" title="Close" aria-label="Close">✕</button></div>'
-        f'<div class="sg-nav">{jump}<button class="sg-jump" data-sg-to="sg-ai">What Write prompt adds</button></div>'
-        '<div class="se-body" id="sg-body"><p class="sg-intro">A style is the look; you type only the subject. These are the starters, '
-        f'each drawn from the short subject under it. The models were {esc(DRAWN_WITH)}; another model of the same type differs a little. '
-        'Click a picture to see it larger.</p>'
-        + "".join(map(_look, LOOKS)) +
-        '<section class="sg-look" id="sg-ai"><h3>What Write prompt adds</h3><p class="sg-summary">The same style, subject and seed, with the '
-        'simple version and with the prompt the AI wrote. It helps most when a few words can be misread.</p>'
-        + "".join(_compared(*c) for c in COMPARED) + '</section></div></div>')
+def _facts(rows) -> str:
+    return "<dl>" + "".join(f"<dt>{esc(k)}</dt><dd>{esc(v)}</dd>" for k, v in rows if v) + "</dl>"
 
 
-class StyleGuide:
-    def __init__(self, styles) -> None:
-        self.styles, self.back_to, self.el = styles, None, None
+def _made_of(s: dict) -> str:
+    size = s["settings"]
+    parts = [s["medium"], s["shot"], s["angle"], s["lens"], ", ".join(s["lighting"]), ", ".join(s["palette"])]
+    return "; ".join(p for p in parts if p) + f". {size['width']} × {size['height']}."
+
+
+def _window(style: dict, starter: bool) -> str:
+    base = style["base"]
+    text = ('<button type="button" class="ig-ibtn ig-x" data-close title="Close" aria-label="Close"><i class="mdi mdi-close"></i></button>'
+            f'<div class="ig-kicker">{"Starter" if starter else "Yours"} · for {esc(type_name(base))}</div><h2 class="ig-h1">{esc(style["name"])}</h2>')
+    if starter:
+        g, look = GUIDE[style["look"]], style["look"]
+        others = "".join(f'<button type="button" class="sg-type{" on" if b == base else ""}" data-sg-type="{esc(b)}">'
+                         f'<img src="{_src("starter", look, b)}" alt=""><span>{esc(type_name(b))}</span></button>' for b in FOR)
+        art = (f'<img class="sg-big" src="{_src("starter", look, base)}" alt="{esc(style["name"])}, drawn by {esc(type_name(base))}">'
+               f'<div class="sg-types" role="group" aria-label="The same style for each model type">{others}</div>')
+        text += (f'<p class="ig-lead">{esc(g["summary"])}</p>'
+                 + _facts((("Good for", g["good"]), ("Tip", g["tip"]), ("Subject typed", g["subject"]), ("Made of", _made_of(style)))))
+    else:
+        art = f'<div class="sg-big sg-letter">{esc(style["name"][:1].upper())}</div>'
+        text += _facts((("Made of", _made_of(style)), ("Mood", ", ".join(style["mood"])), ("Details", ", ".join(style["detail"])),
+                        ("Kept out", style["negative"])))
+    return (f'<div class="sg-window"><div class="sg-art">{art}</div><div class="sg-text">{text}<div class="ig-btns">'
+            f'<button type="button" class="ig-btn primary" data-sg-use="{esc(style["id"])}">Use this style</button>'
+            f'<button type="button" class="ig-btn" data-sg-edit="{esc(style["id"])}">{"Look inside or copy" if starter else "Edit"}</button>'
+            '</div></div></div>')
+
+
+def _ai_window() -> str:
+    def pair(look, base):
+        return "".join(f'<figure><img loading="lazy" src="{_src(kind, look, base)}" alt=""><figcaption>{base}, {name}</figcaption></figure>'
+                       for kind, name in (("simple", "simple"), ("ai", "written by the AI")))
+    return ('<button type="button" class="ig-ibtn ig-x" data-close title="Close" aria-label="Close"><i class="mdi mdi-close"></i></button>'
+            '<div class="ig-pad"><div class="ig-kicker">Write prompt</div><h2 class="ig-h1">What the AI adds</h2>'
+            '<p class="ig-lead">The same style, subject and seed: once with the simple version, once with the prompt the AI wrote. '
+            'It helps most when a few words can be misread.</p>'
+            + "".join(f'<h3>{esc(LOOKS[look]["name"])}: “{esc(subject)}”</h3><p>{esc(text)}</p>'
+                      f'<div class="sg-pairs">{pair(look, "FLUX.2")}{pair(look, "SDXL")}</div>' for look, subject, text in COMPARED)
+            + f'<p class="ig-dim">The samples were drawn with {esc(DRAWN_WITH)}. Another model of the same type differs a little.</p></div>')
+
+
+class StylesScreen:
+    def __init__(self, styles, panels, on_use) -> None:
+        self.styles, self.panels = styles, panels
+        self.on_use = on_use                     # to Generate, once a style is picked
+        self.base = ""                           # the model type shown
+        self.chosen = False                      # by the user; until then it follows the picked model
+        self.modal: Modal | None = None
+        self.shown = False
 
     def mount(self) -> None:
-        self.styles.on_guide = self.open
+        by_id("sg-cards").parentElement.addEventListener("click", proxy(self._on_click))
+        self.styles.on_change = self.render
 
-    def _build(self) -> None:
-        """On the first opening: nobody else needs its pictures."""
-        self.el = js.document.createElement("div")
-        self.el.id, self.el.className, self.el.hidden = "sg", "se", True
-        self.el.innerHTML = _html()
-        js.document.body.appendChild(self.el)
-        self.el.addEventListener("click", proxy(self._on_click))
-        js.document.addEventListener("keydown", proxy(
-            lambda e: self.close() if e.key == "Escape" and not self.el.hidden else None))
+    def show(self, on: bool) -> None:
+        if on and not self.shown:
+            self.chosen = False
+        self.shown = on
+        self.render()
+        if not on and self.modal:
+            self.modal.close()
 
-    def open(self) -> None:
-        if not self.el:
-            self._build()
-        base, style = self.styles.base(), self.styles.style
-        self.back_to = js.document.activeElement
-        self.el.hidden = False
-        page_inert(True)
-        by_id("sg-base").textContent = (f"your model is {NAMES.get(base, base)}" if base in FOR else
-                                        f"there are no starters for {base}" if base else "")
-        for pic in self.el.querySelectorAll(".sg-look:not(#sg-ai) .sg-pic"):
-            pic.classList.toggle("sg-mine", str(pic.getAttribute("data-base")) == base)
-        for btn in self.el.querySelectorAll("[data-sg-use]"):
-            btn.disabled = base not in FOR
-        look = style["look"] if style and style["id"] in self.styles.starters else ""
-        if look:                                 # start at the one in use
-            by_id("sg-" + look).scrollIntoView()
-        else:
-            by_id("sg-body").scrollTop = 0
-        by_id("sg-close").focus()
+    def render(self) -> None:
+        if not self.shown:
+            return
+        own = self.styles.mine.values()
+        types = [b for b in TYPES if b in FOR or b == self.styles.base() or any(s["base"] == b for s in own)]
+        if not self.chosen and self.styles.base():
+            self.base = self.styles.base()
+        if self.base not in types:
+            self.base = types[0]
+        by_id("sg-types").innerHTML = "".join(
+            f'<button type="button" class="ig-pill{" on" if b == self.base else ""}" data-sg-type="{esc(b)}">{esc(type_name(b))}'
+            f'{" · your model" if b == self.styles.base() else ""}</button>' for b in types)
 
-    def close(self) -> None:
-        self.el.hidden = True
-        page_inert(False)
-        if self.back_to:
-            self.back_to.focus()
+        def section(title, styles, mine):
+            return (f'<div class="ig-section-h"><h2>{title}</h2><span>{len(styles)}</span></div>'
+                    f'<div class="ig-grid">{"".join(_card(s, mine) for s in styles)}</div>') if styles else ""
+        html = (section("Yours", [s for s in own if s["base"] == self.base], True)
+                + section("Starters", [s for s in self.styles.starters.values() if s["base"] == self.base], False))
+        by_id("sg-cards").innerHTML = html or (
+            f'<div class="ig-empty">There are no starters for {esc(type_name(self.base))}. Make a style of your own, or pick another model type.</div>')
 
     def _on_click(self, ev) -> None:
-        if ev.target.closest("#sg-close"):
-            self.close()
+        def hit(name):
+            el = ev.target.closest(f"[{name}]")
+            return str(el.getAttribute(name)) if el else ""
+        act = hit("data-sg")
+        if act == "new":
+            spawn(self.styles.new(self.base), "new style")
+        elif act == "import":
+            by_id("import-input").click()
+        elif act == "ai":
+            self.modal = Modal(_ai_window(), "What the AI adds", "wide")
+        elif hit("data-sg-type"):
+            self.base, self.chosen = hit("data-sg-type"), True
+            self.render()
+        elif hit("data-sg-use"):
+            spawn(self.use(hit("data-sg-use")), "use style")
+        elif hit("data-sg-open"):
+            self.open(self.styles.find(hit("data-sg-open")))
+
+    def open(self, style: dict | None) -> None:
+        """The style's own window."""
+        if not style:
             return
-        to, use = ev.target.closest("[data-sg-to]"), ev.target.closest("[data-sg-use]")
-        if to:
-            by_id(str(to.getAttribute("data-sg-to"))).scrollIntoView()
+        self.modal = Modal(_window(style, style["id"] in self.styles.starters), style["name"], "wide")
+        self.modal.panel.addEventListener("click", proxy(lambda e, look=style["look"]: self._in_window(e, look)))
+
+    def _in_window(self, ev, look: str) -> None:
+        kind, use, edit = (ev.target.closest(f"[data-sg-{n}]") for n in ("type", "use", "edit"))
+        if kind:                                 # the same look for another model type, in the same window
+            self.base, self.chosen = str(kind.getAttribute("data-sg-type")), True
+            self.render()
+            self.modal.panel.innerHTML = _window(self.styles.find(starter_id(look, self.base)), True)
         elif use:
-            look = str(use.getAttribute("data-sg-use"))
-            self.close()
-            self.styles.offered = None
-            self.styles.pick(self.styles.find(starter_id(look, self.styles.base())))
-            toast(f"{LOOKS[look]['name']} is picked. Type a subject.")
-            by_id("f-extra").focus()
+            spawn(self.use(str(use.getAttribute("data-sg-use"))), "use style")
+        elif edit:
+            style = self.styles.find(str(edit.getAttribute("data-sg-edit")))
+            self.modal.close()
+            if style:
+                self.styles.on_edit(style)
+
+    async def use(self, style_id: str) -> None:
+        style, note = self.styles.find(style_id), ""
+        if not style:
+            return
+        if not self.styles.base():
+            await message.alert("The models aren't here yet. Is ComfyUI running? The top bar says.", title=style["name"])
+            return
+        if style["base"] != self.styles.base():
+            name = self.panels.pick_type(style["base"])
+            if not name:
+                await message.alert(f"This style is for {type_name(style['base'])}, and no model of that type is installed.",
+                                    title=style["name"])
+                return
+            note = f" The model is now {name.rsplit('.', 1)[0]}."
+        if self.modal:
+            self.modal.close()
+        self.styles.offered = None
+        self.styles.pick(style)
+        self.on_use()
+        toast(f"{style['name']} is picked.{note} Type a subject.")
+        by_id("f-extra").focus()

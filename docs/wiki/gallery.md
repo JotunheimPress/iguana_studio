@@ -43,7 +43,7 @@ the mode it came from and puts back:
 - the **seed that was used**, in place of `-1`, so Generate makes the same image again. Set
   the seed back to `-1` for a new variation.
 
-If the sidebar holds a different prompt, it asks before replacing it.
+If the form holds a different prompt, it asks before replacing it.
 
 What it can't put back:
 
@@ -56,13 +56,12 @@ Images made before this feature have no saved settings, so their menu has no Reu
 
 ## The gallery
 
-The gallery strip under the results opens into a grid of everything you made, newest first, filling
-the whole workspace. It loads only the tiles in view, so thousands of images scroll smoothly.
-Generating, or picking a source from it, closes it again.
+**Gallery** in the menu shows everything you made, newest first. It loads only the tiles in view, so thousands of images
+scroll smoothly. Sending a picture to Refine, Edit or Animate from there opens that mode.
 
 ## Where your images are
 
-**On your own computer, not on the server.** The gallery's header says which of two places it is:
+**On your own computer, not on the server.** The top of the gallery says which of two places it is:
 
 | Header | Where | When |
 |---|---|---|

@@ -118,7 +118,6 @@ class Place:
         btn = ev.target.closest("[data-place]")
         if not btn:
             return
-        ev.stopPropagation()                     # the gallery header opens the gallery on a click
         act = str(btn.getAttribute("data-place"))
         if act in ("choose", "reconnect", "forget", "move"):
             spawn(self._do(act), act + " folder")

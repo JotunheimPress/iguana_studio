@@ -40,7 +40,9 @@ Good to know:
 
 **Styles** in the menu shows every style as a card, for one type of model at a time. Click a card for its own window: for a starter,
 a sample from every model type, what it is good for and a tip for the subject. **Use** picks it, and a model of its type if
-yours is another. New styles are made there too, and **What the AI adds** compares the simple version with the AI's prompt.
+yours is another. **How this picture was made** has the model and where to get it, the files it needs, the full prompt and negative,
+the settings and the seed, each text with a **Copy** button. **Recreate this picture** fills in the form with all of it: with the
+same model you get the same picture. Under **What each part of the prompt does**, see which words to change for your own version. New styles are made there too, and **What the AI adds** compares the simple version with the AI's prompt.
 
 | Starter | What it gives | Good for |
 |---|---|---|

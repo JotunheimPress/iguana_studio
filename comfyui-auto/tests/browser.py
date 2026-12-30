@@ -1562,6 +1562,7 @@ async def page_has_a_styles_screen(ctx, url, server, place):
     await shot(pg, "styles")
     # A window for each, over the page, with the same look for the other model types.
     await pg.click("[data-sg-open=starter-product-macro-sdxl]")
+    await pg.wait_for_selector(".sg-window")
     same(await pg.evaluate("getComputedStyle(document.querySelector('.ig-modal-veil:not([hidden])')).position"), "fixed", "over the page")
     await until(pg, "async () => { const i = document.querySelector('.sg-big'); return i.complete && i.naturalWidth > 300; }")
     await pg.wait_for_timeout(300)
@@ -1607,9 +1608,62 @@ async def page_has_a_styles_screen(ctx, url, server, place):
     same(await pg.evaluate("document.documentElement.scrollWidth <= 390 && document.querySelector('[data-view=styles]').scrollWidth <= 390"), True, "fits a phone")
     await shot(pg, "styles-phone")
     await pg.click("[data-sg-open=starter-film-still-sdxl]")
+    await pg.wait_for_selector(".sg-window")
     same(await pg.evaluate("document.querySelector('.ig-modal:has(.sg-window)').scrollWidth <= 390"), True, "its window fits too")
     await pg.wait_for_timeout(400)
     await shot(pg, "style-window-phone")
+
+
+@check()
+async def page_shows_how_samples_were_made(ctx, url, server, place):
+    pg = await page(ctx, url.replace("localhost", "lan.test").replace("127.0.0.1", "lan.test"))      # plain http: no clipboard API
+    made = json.loads((APP / "appcode/static/samples/samples.json").read_text())
+    await pg.click("[data-screen=styles]")
+    await pg.click(".ig-pill[data-sg-type=Z-Image]")
+    await pg.click("[data-sg-open=starter-film-still-z-image]")
+    r = made["starter-film-still-z-image"]
+    said = await pg.text_content(".sg-recipe")
+    same([x for x in (r["prompt"], r["model"], "Z-Image Turbo", "qwen_3_4b.safetensors", "1216 × 832, 8 steps, CFG 1", "20261230", "reads none") if x not in said], [], "the recipe")
+    await pg.click(".sg-text summary")
+    await pg.wait_for_timeout(300)
+    await shot(pg, "recipe")
+    await pg.locator(".sg-recipe").scroll_into_view_if_needed()
+    await pg.evaluate("window.got = ''; document.addEventListener('copy', () => { got = String(document.getSelection()) || document.activeElement.value; }); 0")
+    await pg.click("[data-sg-copy]")
+    await toast_says(pg, "Copied.")
+    same(await pg.evaluate("got"), r["prompt"], "copied")
+    await shot(pg, "recipe-more")
+    form = """() => Object.fromEntries(['g-checkpoint', 'g-width', 'g-height', 'g-steps', 'g-cfg', 'g-seed', 'f-extra', 'f-pose', 'st-style', 'st-prompt']
+        .map(i => [i, document.getElementById(i).value]))"""
+    await pg.evaluate("document.getElementById('f-pose').selectedIndex = 3")
+    await pg.click("[data-sg-recreate]")
+    await pg.click(".wapyt-msg-btn-primary")                                       # the pose would be lost
+    await toast_says(pg, "Press Generate to draw it")
+    same(await pg.evaluate(form), {"g-checkpoint": r["model"], "g-width": "1216", "g-height": "832", "g-steps": "8", "g-cfg": "1.0", "g-seed": "20261230",
+         "f-extra": "a detective waiting beside a parked car at night", "f-pose": "", "st-style": "starter-film-still-z-image", "st-prompt": r["prompt"]}, "the form")
+    await pg.click("#top-gen-btn")
+    same((await sent_graph(pg, 1))["positive"], r["prompt"], "what is sent")
+    # The AI's own prompt, and a model that isn't installed.
+    await pg.click("[data-screen=styles]")
+    await pg.click("[data-sg=ai]")
+    await pg.click("summary:has-text('SDXL, written by the AI') >> nth=0")
+    await pg.wait_for_timeout(300)
+    await shot(pg, "recipe-ai")
+    await pg.click("details[open] [data-sg-recreate]")
+    await pg.click(".wapyt-msg-btn-primary")
+    await toast_says(pg, "Juggernaut XL Ragnarok isn't installed")
+    r, got = made["ai-golden-landscape-sdxl"], await pg.evaluate(form)
+    same((got["g-checkpoint"], got["g-steps"], got["f-extra"], got["st-prompt"], await pg.input_value("#st-negative")),
+         (SDXL, "25", "a stone bridge over a mountain river", r["prompt"], r["negative"]), "with the SDXL model there is")
+    await pg.set_viewport_size({"width": 390, "height": 780})
+    await pg.click("#ig-burger")
+    await pg.click("[data-screen=styles]")
+    await pg.click("[data-sg-open=starter-film-still-sdxl]")
+    await pg.wait_for_selector(".sg-window")
+    same(await pg.evaluate("document.querySelector('.ig-modal:has(.sg-window)').scrollWidth <= 390"), True, "fits a phone")
+    await pg.locator(".sg-recipe").scroll_into_view_if_needed()
+    await pg.wait_for_timeout(300)
+    await shot(pg, "recipe-phone")
 
 
 @check()

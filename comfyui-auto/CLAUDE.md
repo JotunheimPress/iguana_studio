@@ -224,7 +224,8 @@ kept where the browser runs; the server has no gallery.
 - **The user's styles** are in their own IndexedDB `iguana_styles` or `iguana-data/styles.json`. The gallery's database stays at
   version 1, so an older Iguana can still open it. Read them through JSON: Pyodide gives `JsNull` for a null, not None.
 - **`ui/style_guide.py`** is the Styles screen: a card per style, and a window for each with, for a starter, its text and
-  `static/samples/*.webp`. A changed starter needs its samples
+  `static/samples/*.webp`. `samples.json` there is how each was made,
+  read from the originals' ComfyUI metadata; a test fails when a starter's text no longer matches its sample's. A changed starter needs its samples
   drawn again (a test only checks that they are there).
 - **A starter's id must not change** (`ui/starters.py`): pictures' settings and the page's state hold it.
 

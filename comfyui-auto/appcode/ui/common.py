@@ -64,6 +64,25 @@ def page_inert(on: bool) -> None:
         part.inert = on
 
 
+async def copy_text(text: str) -> None:
+    """Put a text on the clipboard. Over plain http there is no clipboard API, so the old way is the way there."""
+    try:
+        await js.navigator.clipboard.writeText(text)
+    except Exception:  # noqa: BLE001 - not there, or not allowed
+        box, was = js.document.createElement("textarea"), js.document.activeElement
+        box.value, box.readOnly = text, True
+        (was.parentElement if was and was.parentElement else js.document.body).appendChild(box)
+        box.select()
+        done = js.document.execCommand("copy")
+        box.remove()
+        if was:
+            was.focus()
+        if not done:
+            toast("This browser did not allow copying. Select the text instead.", kind="error")
+            return
+    toast("Copied.")
+
+
 def toast(text: str, kind: str = "info", timeout_ms: int = 4000) -> None:
     message.toast(text, kind=kind, timeout_ms=timeout_ms)
 

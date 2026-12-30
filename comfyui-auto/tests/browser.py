@@ -1435,6 +1435,21 @@ async def page_never_loses_a_written_prompt(ctx, url, server, place):
     await pg.click("#st-write")                                                     # this time the answer is no use
     await pg.wait_for_function("document.getElementById('st-note').textContent.includes('Your prompt is as it was.')")
     same((await text(pg)).startswith("AI wrote of FLAKY badger"), True, await text(pg))
+    # A prompt about another subject is not worth keeping, one the user edited is.
+    await pg.fill("#f-extra", "BAD otter")
+    await pg.click("#st-write")
+    await pg.wait_for_function("document.getElementById('st-note').textContent.includes('This is the simple version.')")
+    same("otter" in await text(pg), True, await text(pg))
+    await pg.fill("#st-prompt", "mine")
+    await pg.fill("#f-extra", "BAD heron")
+    await pg.click("#st-write")
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.wait_for_function("document.getElementById('st-note').textContent.includes('Your prompt is as it was.')")
+    same(await text(pg), "mine", "the user's")
+    await pg.fill("#f-extra", "FLAKY stoat")
+    await pg.click("#st-write")
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.wait_for_function("document.getElementById('st-prompt').value.startsWith('AI wrote of FLAKY stoat')")
     await model(pg, UNETS[1])                                                       # the base model does read one
     same("low quality" in await text(pg, "st-negative"), True, "a negative for the other file")
     # A negative nobody wrote makes way for what the prompt asks for.

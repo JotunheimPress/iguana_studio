@@ -26,7 +26,7 @@ TURN_S = 30                  # waiting for Iguana's own turn; one request at a t
 WRITE_TOKENS, STYLE_TOKENS = 500, 700
 DESCRIPTION_MAX = 2000
 NEGATIVE_TERMS = 12          # of the AI's; it runs on, and each one weakens the others
-KEEP = 0.6                   # of the subject's own words (D-9)
+KEEP = 0.5                   # of the subject's own words (D-9)
 
 _turn = threading.Lock()
 
@@ -149,7 +149,9 @@ def no_artists(text: str, given: str) -> str:
 def keeps(subject: str, text: str) -> bool:
     """Whether most of the subject's own words are in the text."""
     words = [w for w in re.findall(r"[^\W\d_]+", subject.lower()) if w not in _SMALL]
-    want = {sd.stem(w) for w in words if len(w) >= 4} or {sd.stem(w) for w in words if len(w) >= 3}
+    want = {sd.stem(w) for w in words if len(w) >= 4}
+    if len(want) < 3:                                        # one reworded word of two is not a lost subject
+        want = {sd.stem(w) for w in words if len(w) >= 3}
     have = {sd.stem(w) for w in re.findall(r"[^\W\d_]+", text)}
     return not want or len(want & have) >= KEEP * len(want)
 
@@ -192,7 +194,7 @@ def _style_lines(style: dict) -> str:
 
 def _write_prompt(subject: str, style: dict, extras: list[str], negative: bool, again: bool, translate: bool) -> str:
     t = sd.TYPES[style["base"]]
-    first = '"subject": "the subject, translated word for word into English", ' if translate else ""
+    first = '"english_subject": "the subject above, translated word for word into English", ' if translate else ""
     parts = [f"Subject: {subject}"]
     if extras:
         parts.append("The subject also has: " + ", ".join(extras))
@@ -239,7 +241,7 @@ def write(subject: str, style: dict, extras=(), checkpoint: str = "") -> dict:
                        _write_prompt(subject, style, extras, negative, again, translate), WRITE_TOKENS, 0.6) or {}
             text = out.get("prompt")
             text = no_artists(sd.one_line(text), given) if isinstance(text, str) else ""
-            english = out.get("subject") if translate else None
+            english = out.get("english_subject") if translate else None
             english = sd.one_line(english)[:sd.SUBJECT_MAX] if isinstance(english, str) else ""
             _allowed(given, english)                         # what the subject says, whether or not the prompt is usable
             if not text or not (keeps(subject, text) or english and keeps(english, text)):

@@ -109,7 +109,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   "note"}`; `make(description, base) -> {"ok", "style"}`; `adapt(style, base) -> {"ok", "style"}`. All answers pass `style_doc.check`.
 - Values: `IGUANA_TEXT_URL`, default `http://koboldcpp:5001`, empty turns the AI off. `/v1/chat/completions`, temperature 0.6 for prompts and
   0.4 for styles, 500 and 700 tokens, 120 s limit, and 30 s to wait for Iguana's own turn before "The text model is busy." Prompts are never logged.
-  "Keeps the subject" means 60% of its words of 4 letters or more, by stem.
+  "Keeps the subject" means half of its words of 4 letters or more, by stem (of 3, if it has fewer than three such). It was 60% until S-8.
 - Check: `pytest tests/test_writer.py`: a good answer; one with text around the JSON; reasoning in `<think>`; a dropped subject is retried once, then simple; a negative that names
   the subject or the medium loses those words; no negative asked for or returned for a file that reads none; a missing one falls back to the simple one's;
   an artist's name goes unless the user wrote it; too-long fields are cut; down, slow and busy give a plain message and the simple prompt.
@@ -221,7 +221,8 @@ for each style; stopping the text model halfway; several prompts to choose from.
 S-6 so far (2026-12-30): 73 pictures drawn without errors, 16 of them again after D-26, which removed the lamps and titles. All 17 prompts were
 the AI's, none the simple version, 10 to 14 s each; a style took 20 s. A picture took about 11 s on FLUX.2 Klein, 24 s on Z-Image Turbo
 and FLUX.1 schnell, 34 s on Juggernaut XL. The AI's part of the negative changed little on SDXL in these five. The user judged them on 2026-12-30: "those are excellent" (Q-1).
-- **D-27: When the AI can't write again, a prompt it wrote or the user edited stays.** Only a simple one is replaced. Found in review. Cost if
+- **D-27: When the AI can't write again, a prompt it wrote for the same subject and style stays, and so does one the user edited.** A simple one, or the AI's for another
+  subject, is replaced by the simple version. Found in review, and corrected in S-8. Cost if
   wrong: none; "Use the simple version" still gives the simple version. (Claude)
 - **D-28: A subject in another language is recognised by its small words or letters,** and the AI returns it in English too, so the check that the
   prompt keeps the subject still works. Cost if wrong: such a subject gets the simple version. (Claude)

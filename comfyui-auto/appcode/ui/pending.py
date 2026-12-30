@@ -61,23 +61,28 @@ def known(job_id: str) -> bool:
     return any(e["id"] == job_id for e in _load())
 
 
-def touch(job_id: str) -> None:
-    """This tab has the job in hand (adds it if it is new)."""
+def waiting() -> bool:
+    """Whether this browser waits for any job at all."""
+    return bool(_load())
+
+
+def touch(*job_ids: str) -> None:
+    """This tab has the jobs in hand (adds those that are new)."""
     entries, now = _load(), time.time()
-    for e in entries:
-        if e["id"] == job_id:
-            e["seen"] = now
-            break
-    else:
-        entries.append({"id": job_id, "started": now, "seen": now})
+    have = {e["id"]: e for e in entries}
+    for job_id in job_ids:
+        if job_id in have:
+            have[job_id]["seen"] = now
+        else:
+            entries.append({"id": job_id, "started": now, "seen": now})
     _save(entries)
 
 
-def let_go(job_id: str) -> None:
-    """Not finished with, but nobody is on it now."""
+def let_go(*job_ids: str) -> None:
+    """Not finished with, but nobody is on them now."""
     entries = _load()
     for e in entries:
-        if e["id"] == job_id:
+        if e["id"] in job_ids:
             e["seen"] = 0
     _save(entries)
 

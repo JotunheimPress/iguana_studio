@@ -63,13 +63,13 @@ async def cancel_checks(pg, problems: list[str]) -> None:
     await pg.fill("#g-steps", "50")                  # long enough to be caught mid-run
     await pg.click("#top-gen-btn")
     try:
-        await pg.wait_for_selector("#job-cancel:not([hidden])", timeout=60_000)
+        await pg.wait_for_selector(".job-cancel:not([hidden])", timeout=60_000)
     except Exception:  # noqa: BLE001
-        problems.append("cancel: no Cancel button on the job card")
+        problems.append("cancel: no Cancel button on the job's row")
         return
     await pg.wait_for_timeout(1500)
     t0 = time.time()
-    await pg.click("#job-cancel")
+    await pg.click(".job-cancel")
     try:
         await pg.wait_for_selector(".cancelled-card", timeout=60_000)
     except Exception:  # noqa: BLE001

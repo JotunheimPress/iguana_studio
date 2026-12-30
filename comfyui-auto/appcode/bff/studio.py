@@ -3,12 +3,12 @@
 pytincture re-executes this module on every call, so it holds nothing: jobs live in
 `services.jobs` (a plain module), and everything is imported inside methods.
 
-`follow()` is the progress stream. pytincture caps a stream at BFF_STREAM_MAX_SECONDS (300)
+`watch()` is the progress stream. pytincture caps a stream at BFF_STREAM_MAX_SECONDS (300)
 and BFF_STREAM_IDLE_TIMEOUT_SECONDS (30), and an Animate job runs up to 30 min with silent
-model loads. So the stream (a) sends the job's state whenever it changes and a heartbeat at
+model loads. So the stream (a) sends the jobs' state whenever it changes and a heartbeat at
 least every HEARTBEAT seconds, and (b) ends itself after a budget with `{"type": "continue"}`;
-the page then calls follow() again. The job doesn't care: the stream is only a view of it.
-That also means a page reload can pick a running job back up by id.
+the page then calls watch() again. The jobs don't care: the stream is only a view of them.
+That also means a page reload can pick them back up.
 """
 from __future__ import annotations
 
@@ -147,6 +147,12 @@ class Studio:
 
         return {"ok": True, **jobs.view(job_id or "")}
 
+    def queue(self, browser: str) -> dict:
+        """watch()'s jobs, once: for a tab that only shows them."""
+        from services import jobs
+
+        return {"ok": True, "jobs": jobs.for_browser(browser if _is_uuid(browser) else "")}
+
     def cancel(self, job_id: str) -> dict:
         """Stop a job that is waiting or running; it ends with status `cancelled`."""
         from services import jobs
@@ -182,32 +188,6 @@ class Studio:
                 last, last_sent = key, now
             if all(j["status"] in jobs.FINISHED for j in state):
                 yield {"type": "idle"}
-                return
-            if now - t0 >= budget:
-                yield {"type": "continue"}
-                return
-            await asyncio.sleep(0.5)
-
-    @bff_stream()
-    async def follow(self, job_id: str):
-        import asyncio
-        import json
-        import time
-
-        from services import jobs
-
-        budget = float(os.environ.get("IGUANA_STREAM_BUDGET", "240"))
-        heartbeat = 5.0
-        t0 = last_sent = time.monotonic()
-        last = None
-        while True:
-            state = jobs.view(job_id or "")
-            key = json.dumps(state, sort_keys=True, default=str)
-            now = time.monotonic()
-            if key != last or now - last_sent >= heartbeat:
-                yield {"type": "state", **state}
-                last, last_sent = key, now
-            if state.get("status") in ("done", "error", "cancelled", "not_found"):
                 return
             if now - t0 >= budget:
                 yield {"type": "continue"}

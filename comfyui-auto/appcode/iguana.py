@@ -87,7 +87,8 @@ class Iguana(MainWindow):
 
         self.ready = False                       # the store is there and the lists are loaded
         self.comfy_up = False
-        self.busy = False
+        self.freeing = False
+        self.sending = False                     # uploading, until the server has the job
         self.vram = None                         # services.vram.read()'s figures, when known
         self.sidebar = Sidebar(lambda: self.mode)
         self.sidebar.mount()
@@ -95,7 +96,7 @@ class Iguana(MainWindow):
         self.loras.mount()
         self.panels = Panels(on_prompt_change=lambda: self.sidebar.update(save=False))
         self.panels.mount()
-        self.jobs = JobView(lambda: self._set_busy(True), self._job_finished)
+        self.jobs = JobView(self._sync_button, self.check_comfy)   # a job changes what is loaded
         self.menu = ItemMenu(on_send=self.send_to, on_delete=self._delete,
                              on_reuse=lambda name: spawn(self.reuse(name), "reuse settings"),
                              on_download=lambda name: spawn(self.download(name), "download"))
@@ -128,7 +129,7 @@ class Iguana(MainWindow):
         await self.loras.load()
         spawn(self.place.move(), "move to folder")
         self.ready = True
-        await self.jobs.tend(lambda: self.busy)  # what finished, or still runs, since last time
+        await self.jobs.tend()                   # what finished, or still runs, since last time
 
     async def _show_store(self):
         await self.gallery.load()                # and the header's count
@@ -139,7 +140,7 @@ class Iguana(MainWindow):
     def _tick(self):
         self.check_comfy()
         if self.ready:
-            spawn(self.jobs.tend(lambda: self.busy), "finished jobs")
+            spawn(self.jobs.tend(), "finished jobs")
 
     def _store_changed(self):
         """Something was saved, deleted or moved, here or in another tab. Many at once (an
@@ -264,22 +265,23 @@ class Iguana(MainWindow):
 
     def _sync_button(self):
         btn = by_id("top-gen-btn")
-        btn.disabled = self.busy
-        btn.textContent = "Generating…" if self.busy else "Generate"
-        by_id("free-btn").disabled = self.busy   # unloading under our own job would break it
-
-    def _set_busy(self, busy: bool):
-        self.busy = busy
-        self._sync_button()
-
-    def _job_finished(self, ok: bool):
-        self._set_busy(False)
-        self.check_comfy()                       # the job changed what is loaded
+        btn.disabled = self.sending
+        btn.textContent = "Sending…" if self.sending else "Generate"
+        by_id("free-btn").disabled = self.freeing or self.jobs.busy     # unloading under our own job would break it
 
     # --- generate ---------------------------------------------------------------------
     async def generate(self):
-        if self.busy:
+        if self.sending:
             return
+        self.sending = True                      # a second click must not add the job twice
+        try:
+            await self._add_job()
+        finally:
+            self.sending = False
+            self._sync_button()
+
+    async def _add_job(self):
+        """Add a job to the queue with the page's settings as they stand now."""
         self.gallery.close()                     # it covers the output area
         mode = self.mode
         if not self.comfy_up:
@@ -298,12 +300,9 @@ class Iguana(MainWindow):
         if not prompt:
             await message.alert(EMPTY_PROMPT.get(mode, "Write a prompt first."), title=title)
             return
-        self._set_busy(True)
-        self.jobs.status("Uploading…" if files else "Queuing…")
+        self.jobs.send(TASK[mode], prompt[:80], "Uploading…" if files else "Queuing…")
         try:
-            # One request per file: pytincture caps a request body (48 MiB here), and a
-            # Person set of several photos would add up past it in one.
-            ids = [await self._upload(f) for f in files]
+            # Everything is read before the upload: the page can be changed meanwhile.
             fields = {**self.panels.fields(mode), "prompt": prompt}
             if mode in LORA_MODES:
                 fields["loras"] = self.loras.active()
@@ -313,14 +312,16 @@ class Iguana(MainWindow):
                 ui["values"].update(self.sidebar.values())
             if mode in LORA_MODES:
                 ui["loras"] = [dict(e) for e in self.loras.stack]
+            # One request per file: pytincture caps a request body (48 MiB here), and a
+            # Person set of several photos would add up past it in one.
+            ids = [await self._upload(f) for f in files]
             r = await Studio().generate_async(TASK[mode], fields, ids, ui, browser_id())
         except Exception as exc:  # noqa: BLE001 - upload/network failure → error card
             r = {"ok": False, "error": str(exc)}
         if not r.get("ok"):
             self.jobs.error(r.get("error") or "Could not start the job.")
-            self._set_busy(False)
             return
-        await self.jobs.follow(r["job_id"])
+        self.jobs.add(r["job_id"])
 
     async def _upload(self, file) -> str:
         fd = js.FormData.new()
@@ -362,12 +363,13 @@ class Iguana(MainWindow):
         by_id("free-btn").hidden = v is None
 
     async def free_memory(self):
-        btn = by_id("free-btn")
-        btn.disabled = True
+        self.freeing = True
+        self._sync_button()
         try:
             r = await Studio().free_memory_async()
         finally:
-            btn.disabled = self.busy
+            self.freeing = False
+            self._sync_button()
         if failed(r, "free ComfyUI's memory"):
             return
         self.vram = r.get("vram")

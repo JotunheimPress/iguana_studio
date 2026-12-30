@@ -115,7 +115,7 @@ None.
 - Ticket: #47
 - Done 2026-12-30: pytest tests → 380 passed (12 new); tests/browser.py → PASS, 54 checks.
 
-### [ ] S-5: The page: a list of jobs, and Generate that stays usable
+### [x] S-5: The page: a list of jobs, and Generate that stays usable
 - Files: `appcode/iguana.py`, `appcode/ui/jobs.py`, `appcode/ui/pending.py`, the stylesheet, `appcode/bff/studio.py` (`follow()` goes), `tests/browser.py`, `tests/smoke.py`
 - Interfaces: `pending.browser_id()`. `JobView` keeps rows by job id and one `watch()` loop, started by a new job and at
   page load. Every tab shows the browser's queue; the tab that added a job saves its result, and `tend()` still covers closed tabs.
@@ -127,6 +127,7 @@ None.
   mid-queue. Screenshots at desktop and phone width, looked at.
 - Needs: S-4
 - Ticket: #48
+- Done 2026-12-30: tests/browser.py → PASS, 57 checks (3 new, each with a server of its own); pytest tests → 380 passed. Screenshots looked at, 1280 and 768 px wide.
 
 ### [ ] S-6: Documentation
 - Files: `README.md`, `comfyui-auto/CLAUDE.md`, `docs/wiki/architecture.md`, `docs/wiki/troubleshooting.md`, `docs/wiki/getting-started.md`
@@ -162,3 +163,9 @@ starts, seeing other people's jobs, and a limit on video size.
 - **D-13: A job ComfyUI lost says "ComfyUI no longer has this job: it restarted, or the job was removed there."**
   Iguana can't tell the two apart, so S-1's wording claimed too much. A refused connection counts as a
   look that found nothing; a slow answer doesn't. (Claude)
+- **D-14: A tab with no job of its own asks for the list every 10 s, and only while it is visible,** over a plain
+  `Studio.queue(browser)`, instead of keeping a stream open. A stream in every open tab would use up the browser's six
+  connections. Cost: progress is coarser there. (Claude)
+- **D-15: The list adapts to its own width, and phone width was not made to work.** The whole page has a fixed
+  280 px sidebar and no phone layout, so a phone leaves the list under 100 px; that is a job of its own.
+  Checked at 768 px instead. (Claude)

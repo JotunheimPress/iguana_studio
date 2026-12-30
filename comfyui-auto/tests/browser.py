@@ -8,7 +8,7 @@ browser's private ones, handed to the page instead of the picker (a picker needs
 tests/folder-check.html is for that). Each check gets a fresh browser profile; they run
 side by side. The page_* checks use the whole page with a stand-in for ComfyUI; they need wapyt
 installed and its browser wheel in appcode/ (or at WAPYT_WHEEL). A prompt with HOLD in it stays
-running until the check lets it go.
+running until the check lets it go; HOLD BAD then fails.
 """
 from __future__ import annotations
 
@@ -97,7 +97,8 @@ class Comfy(http.server.BaseHTTPRequestHandler):
         elif path.startswith("/history/"):
             job = self.jobs.get(path.rsplit("/", 1)[1])
             held = job and self.holds(job)
-            self.reply({} if not job or held else {job["id"]: {"status": {"status_str": "success"}, "outputs": {
+            how = "error" if job and "HOLD BAD" in job["text"] else "success"
+            self.reply({} if not job or held else {job["id"]: {"status": {"status_str": how}, "outputs": {
                 "9": {"images": [{"filename": job["file"], "subfolder": "", "type": "output"}]}}}})
         elif path == "/view":
             self.reply(self.files[urllib.parse.parse_qs(query)["filename"][0]], "application/octet-stream")
@@ -784,6 +785,28 @@ async def page_shows_the_queue_in_every_tab(ctx, url, server, place):
     await listed(two)
     same(await pg.locator(".output-card").count() + await two.locator(".output-card").count(), 2, "shown once each")
     same(server.held(), [], "still held")
+
+
+@check(own=True)
+async def page_deals_with_each_job_once(ctx, url, server, place):
+    """The next jobs end while the first one's file takes longer than a job may go untouched."""
+    pg = await page(ctx, url)
+    slow = []
+
+    async def held(route):
+        if not slow:
+            slow.append(route.request.url)
+            await asyncio.sleep(24)                                                # QUIET is 15 s, tend() runs every 10
+        await route.continue_()
+    await ctx.route("**/held/**", held)
+    for n in (1, 2, 3):
+        await queue(pg, f"HOLD {'BAD' if n == 2 else 'ok'} s{n}")
+    two = await page(ctx, url)
+    Comfy.released.update(("s1", "s2", "s3"))
+    await until(pg, "async () => (await iguanaStore.items()).length === 2", seconds=40)
+    await saved(pg, 2)
+    same([await p.locator(".error-card").count() for p in (pg, two)], [1, 0], "errors shown")
+    same([await p.locator(".output-card").count() for p in (pg, two)], [2, 0], "results shown")
 
 
 @check(own=True)

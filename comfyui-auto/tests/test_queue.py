@@ -373,3 +373,26 @@ def test_every_sampler_a_graph_uses_is_called_sampling():
     used = {n for f in Path(jobs.BASE_DIR, "workflows").glob("*.py")
             for n in re.findall(r'"class_type": "((?:KSampler|SamplerCustom)\w*)"', f.read_text())} - {"KSamplerSelect"}
     assert "SamplerCustomAdvanced" in used and {jobs.PHASES.get(n) for n in used} == {"sampling"}
+
+
+def test_too_many_photos_are_refused_before_they_wait(comfy, studio, monkeypatch, tmp_path):
+    import service
+
+    monkeypatch.setattr(service, "upload_path", lambda uid: tmp_path / uid)
+    r = studio.generate("pulid", {"prompt": "x"}, [f"up-{n}.png" for n in range(9)], None, ONE)
+    assert r == {"ok": False, "error": "At most 8 reference photos."} and not jobs.unfinished()
+
+
+def test_adding_while_other_requests_change_the_table(comfy):
+    comfy.up, stop = False, threading.Event()
+
+    def churn():
+        while not stop.is_set():
+            jobs.JOBS.pop(jobs.new_id(), None)
+    threads = [threading.Thread(target=churn) for _ in range(3)]
+    [t.start() for t in threads]
+    try:
+        assert all(add(f"p{n}", person=f"P{n}") for n in range(150))
+    finally:
+        stop.set()
+        [t.join() for t in threads]

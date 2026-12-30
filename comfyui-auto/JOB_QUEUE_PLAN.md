@@ -175,3 +175,7 @@ starts, seeing other people's jobs, and a limit on video size.
   Checked at 768 px instead. (Claude)
 - **D-16: Who had the last turn is not kept through a restart.** Then the oldest waiting job goes first and turns start
   afresh. Cost: at most one turn. (Claude)
+- **D-17: No request to ComfyUI may wait without a limit,** since one worker makes them for everyone: 60 s for
+  sending a job or fetching a file, and 10 min without any answer ends a job that waits there. Found in review. Cost
+  if wrong: a job is given up on a ComfyUI that would have answered later. (Claude)
+- **D-18: Iguana picks ComfyUI's job id itself,** so a job whose answer never came can still be cancelled. (Claude)

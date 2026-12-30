@@ -97,6 +97,46 @@ def test_a_silent_job_comfyui_is_not_holding_back_is_polled_for(watch):
     assert watch.clock.now - 1000 <= client.LOOK_SECONDS + 1
 
 
+def test_a_start_that_crosses_the_look_keeps_the_socket(watch):
+    """/queue says it runs before its first message is read: steps and the stall limit must stay."""
+    watch.queued = "running"
+    with pytest.raises(client.Stalled):
+        watch([35, msg("execution_start")])
+    assert watch.clock.now - 1000 >= 630
+
+
+def test_a_missed_end_is_found(watch):
+    watch.queued = None
+    assert watch([msg("execution_start")]) == "p-1"
+    assert watch.clock.now - 1000 <= client.LOOK_SECONDS + 2
+
+
+def test_a_frozen_comfyui_does_not_hold_a_waiting_job_for_ever(watch, monkeypatch):
+    def frozen(_pid):
+        raise client.requests.exceptions.ReadTimeout("slow")
+    monkeypatch.setattr(client, "queued", frozen)
+    with pytest.raises(client.Stalled):
+        watch([])
+    assert 600 <= watch.clock.now - 1000 <= 660
+
+
+def test_a_prompt_never_answered_is_given_up_and_not_sent_twice(monkeypatch, tmp_path):
+    import websocket
+    sent = []
+
+    def post(url, json=None, timeout=None, **kw):
+        sent.append((url.rsplit("/", 1)[1], json))
+        assert timeout
+        raise client.requests.exceptions.ReadTimeout("slow")
+    monkeypatch.setattr(client.requests, "post", post)
+    monkeypatch.setattr(client, "is_running", lambda: True)
+    monkeypatch.setattr(websocket, "WebSocket", lambda: Socket(None, []))
+    with pytest.raises(RuntimeError, match="did not answer"):
+        client.run_workflow({}, tmp_path, on_progress=lambda *a: None)
+    assert [s[0] for s in sent] == ["prompt", "queue"]
+    assert sent[1][1] == {"delete": [sent[0][1]["prompt_id"]]}
+
+
 class Polled:
     """ComfyUI without a websocket. `at(seconds)` gives "pending", "running", "done", None (it has
     no such job) or an exception."""
@@ -144,6 +184,20 @@ def test_a_slow_answer_is_not_a_lost_job(monkeypatch):
     slow = client.requests.exceptions.ReadTimeout("slow")
     Polled(monkeypatch, lambda t: slow if t < 300 else "done")
     assert client.wait_for_completion("p-1", timeout=600) == {"outputs": {}}
+
+
+def test_a_slow_answer_does_not_start_the_clock(monkeypatch):
+    slow = client.requests.exceptions.ReadTimeout("slow")
+    Polled(monkeypatch, lambda t: slow if 50 < t < 60 else "pending" if t < 5000 else "done")
+    assert client.wait_for_completion("p-1", timeout=600) == {"outputs": {}}
+
+
+def test_a_comfyui_that_never_answers_again_ends_the_wait(monkeypatch):
+    slow = client.requests.exceptions.ReadTimeout("slow")
+    comfy = Polled(monkeypatch, lambda t: "pending" if t < 100 else slow)
+    with pytest.raises(client.Stalled):
+        client.wait_for_completion("p-1", timeout=600)
+    assert comfy.now <= 720
 
 
 def test_a_waiting_job_can_be_cancelled(monkeypatch):

@@ -92,6 +92,7 @@ class Studio:
         the page's random id, which `watch()` finds its jobs by; it is as secret as a job id."""
         import service
         from services import jobs, meta, who
+        from workflows import pulid
 
         if task not in TASKS:
             return {"ok": False, "error": f"unknown task: {task!r}"}
@@ -107,6 +108,8 @@ class Studio:
             return {"ok": False, "error": "this mode needs one source image"}
         if task == "pulid" and not paths:
             return {"ok": False, "error": "add at least one reference photo"}
+        if task == "pulid" and len(paths) > pulid.MAX_REFS:     # now, not when its turn comes
+            return {"ok": False, "error": f"At most {pulid.MAX_REFS} reference photos."}
         f = {"prompt": "", "negative": "", "checkpoint": "", "width": 1024, "height": 1024,
              "steps": 25, "cfg": 7.0, "seed": -1, "denoise": 0.75, "length": 81, "fps": 24,
              "shift": 8.0, "weight": 1.0, "start_at": 0.0, "end_at": 1.0, "loras": []}

@@ -126,6 +126,8 @@ fails with it. Two limits end that, and both now cancel the job in ComfyUI (`job
   apps' jobs doesn't count (until 2026-12-30 it did, and a job could be stopped without having run).
 
 A job ComfyUI no longer has (it restarted) ends after three looks that find nothing (`client.Lost`).
+A ComfyUI that accepts connections and answers nothing for 10 minutes ends a job that waits there too
+(`client.SILENT_SECONDS`): one worker serves everyone, so no request may lack a timeout.
 
 An app that lost the card while the job hung may still need a restart of its own.
 

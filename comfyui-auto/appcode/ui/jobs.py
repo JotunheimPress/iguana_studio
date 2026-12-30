@@ -96,6 +96,7 @@ class JobView:
         self.live: list[dict] = []              # unfinished jobs, as the server last told
         self.sending: dict | None = None        # the job being uploaded, before it has an id
         self.saving: dict[str, dict] = {}       # finished, and being fetched
+        self.ended: list[dict] = []             # this tab's jobs that ended, until each is dealt with
         self.asked: set[str] = set()            # Cancel pressed, no answer yet
         self.watching = self.added = False
         self.touched = 0.0
@@ -192,6 +193,7 @@ class JobView:
 
     # --- messages ---------------------------------------------------------------------
     def error(self, msg: str) -> None:
+        """The job being sent could not be."""
         self.sending = None
         self.draw()
         self._note("error-card", "⚠ " + msg)
@@ -280,7 +282,7 @@ class JobView:
                         self.tries[job_id] = self.tries.get(job_id, 0) + 1
                         if self.tries[job_id] >= TRIES:
                             refused = True
-                            self.error(f"{name} could not be fetched: {exc}. Reload to try again: {KEPT}")
+                            self._note("error-card", f"⚠ {name} could not be fetched: {exc}. Reload to try again: {KEPT}")
                         else:
                             let_go(job_id)
                             return False                 # tend() tries again
@@ -297,7 +299,7 @@ class JobView:
                     self._card(name).setAttribute("data-file", kept)
                     self._card(kept).querySelector(".item-menu-btn").setAttribute("data-name", kept)
             if lost:
-                self.error(f"{', '.join(lost)}: no longer on the server.")
+                self._note("error-card", f"⚠ {', '.join(lost)}: no longer on the server.")
             if refused:
                 self.waiting[job_id] = d
                 let_go(job_id)
@@ -353,7 +355,6 @@ class JobView:
 
     async def _watch(self) -> None:
         """Follow until none of this browser's jobs is left to finish."""
-        ended: list[dict] = []
         try:
             more = True
             while more:
@@ -364,9 +365,9 @@ class JobView:
                     if ev.get("type") != "state":
                         break
                     for d in self._told(ev["jobs"]):
-                        ended.append(d)
-                        if len(ended) == 1:              # one at a time, in the order they ended
-                            spawn(self._finish(ended), "finish jobs")
+                        self.ended.append(d)
+                        if len(self.ended) == 1:         # one at a time, in the order they ended
+                            spawn(self._finish(), "finish jobs")
                 more = more or self.added                # added as the stream was ending
         except Exception as exc:  # noqa: BLE001 - the connection, not the jobs
             js.console.warn(f"[iguana] lost the progress of the jobs: {exc}")
@@ -402,9 +403,9 @@ class JobView:
         for el in js.document.querySelectorAll("#output-area .lost-card"):
             el.remove()
 
-    async def _finish(self, ended: list[dict]) -> None:
-        while ended:
-            d = ended[0]
+    async def _finish(self) -> None:
+        while self.ended:
+            d = self.ended[0]
             try:
                 if d["status"] == "done":
                     await self.collect(d["id"], d)
@@ -414,7 +415,7 @@ class JobView:
                 js.console.error(f"[iguana] could not finish {d['id']}: {exc}")
                 let_go(d["id"])
             finally:
-                ended.pop(0)
+                self.ended.pop(0)
                 self.saving.pop(d["id"], None)
                 self.draw()
                 self.on_finished()
@@ -441,12 +442,13 @@ class JobView:
     async def tend(self) -> None:
         """Take up jobs nobody is following: finished ones are saved, others are followed. Then
         show the list, if this tab has no stream that does. At start and every few seconds."""
+        touch(*(d["id"] for d in self.ended))            # they wait for an earlier one to be saved
         if self.tending:
             return
         self.tending = True
         try:
             for job_id in orphans():
-                if job_id in self.mine or job_id in self.saving or job_id in self.collecting or job_id in self.waiting:
+                if job_id in self.mine or any(d["id"] == job_id for d in self.ended) or job_id in self.collecting or job_id in self.waiting:
                     continue
                 r = await Studio().job_async(job_id)
                 status = r.get("status") if isinstance(r, dict) else None

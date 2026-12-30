@@ -244,7 +244,7 @@ def start(job_id: str, task: str, params: dict, images: list[Path] | None = None
     `browser` whose page shows the job."""
     with LINE.lock:
         # Counted from here on, so that two requests at once can't both take the last place.
-        mine = sum(1 for j in JOBS.values() if j["person"] == person and j["status"] not in FINISHED
+        mine = sum(1 for j in list(JOBS.values()) if j["person"] == person and j["status"] not in FINISHED
                    and j is not JOBS[job_id])
         if LIMIT and mine >= LIMIT:
             del JOBS[job_id]

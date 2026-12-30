@@ -1,4 +1,4 @@
-"""Shared by every test: no test touches the real data/held/ folder."""
+"""Shared by every test: no test touches the real data/held/ or data/queue/ folder."""
 import sys
 from pathlib import Path
 
@@ -23,3 +23,10 @@ def _job_log(tmp_path, monkeypatch):
     from services import joblog
 
     monkeypatch.setattr(joblog, "PATH", tmp_path / "log" / "jobs.log")
+
+
+@pytest.fixture(autouse=True)
+def _waiting_root(tmp_path, monkeypatch):
+    from services import waiting
+
+    monkeypatch.setattr(waiting, "ROOT", tmp_path / "queue")

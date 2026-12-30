@@ -72,7 +72,7 @@ None.
 - Ticket: #44
 - Done 2026-12-30: pytest tests → 330 passed (9 new); tests/browser.py → PASS, its stand-in now has a queue.
 
-### [ ] S-2: The queue: whose turn it is, and waiting jobs on disk
+### [x] S-2: The queue: whose turn it is, and waiting jobs on disk
 - Files: `services/waiting.py` (new), `tests/test_waiting.py` (new)
 - Interfaces: `order(waiting, last_started) -> list[job_id]`, a pure function for D-2; the page's place in line
   uses it too. `add(entry, images)` moves the images in and writes `job.json` last; `load()`, `mark_running(id)`,
@@ -83,6 +83,7 @@ None.
   others; ties; a folder without a readable `job.json` is dropped and the rest still load; permissions.
 - Needs: nothing
 - Ticket: #45
+- Done 2026-12-30: pytest tests → 352 passed (22 new in test_waiting.py).
 
 ### [ ] S-3: One worker runs the queue, and a restart picks it up
 - Files: `services/jobs.py`, `service.py`, `services/vram.py`, `tests/test_queue.py` (new), existing job tests

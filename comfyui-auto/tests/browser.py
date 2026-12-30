@@ -25,6 +25,7 @@ import struct
 import tempfile
 import threading
 import time
+import traceback
 import urllib.parse
 import urllib.request
 import uuid
@@ -1332,6 +1333,87 @@ async def page_reuses_a_style(ctx, url, server, place):
     same((await pg.is_visible("#st-boxes"), await pg.input_value("#st-style")), (True, STARTER), "back in Generate")
 
 
+@check()
+async def page_makes_and_changes_styles(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await model(pg, SDXL)
+    await pg.fill("#f-extra", "a heron")
+    await pg.wait_for_function("document.getElementById('st-edit').disabled")
+    await pg.click("#st-new")
+    await pg.click("#se-make")
+    await pg.wait_for_function("document.getElementById('se-error').textContent === 'Describe the look first.'")
+    await pg.fill("#se-describe", "grainy 1970s street photo, full body")
+    same(await pg.text_content("#se-error"), "", "the error goes when typing")
+    await shot(pg, "style-new")
+    await pg.click("#se-make")
+    await pg.wait_for_selector("#se-edit:not(.hidden)")
+    same([await pg.input_value("#se-" + f) for f in ("name", "medium", "shot", "lighting", "width", "height")],
+         ["Grainy street", "1970s street photograph", "full body shot", "hard sun", "832", "1216"], "the draft")
+    await shot(pg, "style-draft")
+    same(await pg.evaluate("async () => (await S.styles()).length"), 0, "not saved yet")
+    await pg.keyboard.press("Escape")                                               # asks; stay
+    await pg.wait_for_selector(".wapyt-msg-overlay")
+    await pg.click(".wapyt-msg-btn:not(.wapyt-msg-btn-primary)")
+    await pg.wait_for_selector(".wapyt-msg-overlay", state="detached")
+    same(await pg.is_visible("#se"), True, "still open")
+    await pg.fill("#se-width", "1000")
+    await pg.click("#se-save")
+    await pg.wait_for_function("document.getElementById('se-error').textContent === 'Width must be a multiple of 64.'")
+    await pg.click("#se-current")                                                   # with this model's steps and CFG
+    await pg.fill("#se-name", "<i>Mine</i>")
+    await pg.fill("#se-mood", "restless, loud,, ")
+    await pg.click("#se-save")
+    await pg.wait_for_selector("#se", state="hidden")
+    mine, = await pg.evaluate("S.styles()")
+    same((mine["name"], mine["mood"], mine["settings"]), ("<i>Mine</i>", ["restless", "loud"],
+         {"width": 1024, "height": 1024, "checkpoint": SDXL, "steps": 25, "cfg": 7}), "saved")
+    same((await pg.input_value("#st-style"), "restless, loud" in await text(pg)), (mine["id"], True), "picked and used")
+    # Change it: the prompt follows.
+    await pg.click("#st-edit")
+    await pg.fill("#se-shot", "wide shot")
+    await pg.click("#se-save")
+    await pg.wait_for_function("document.getElementById('st-prompt').value.startsWith('a heron, wide shot')")
+    # To another type, by the AI, and as a file.
+    await pg.click("#st-edit")
+    async with pg.expect_download() as d:
+        await pg.click("#se [data-se=file]")
+    file = await d.value
+    same(file.suggested_filename, "i-mine-i-sdxl.iguana-style.json", "file name")
+    await pg.select_option("#se-to", "FLUX.2")
+    await pg.click("#se-copy")
+    await pg.wait_for_function("document.getElementById('se-base').textContent === 'for FLUX.2'")
+    same(await pg.input_value("#se-medium"), "1970s street photograph, reworded", "reworded")
+    await pg.click("#se-save")
+    await toast_says(pg, "It is in the list when a FLUX.2 model is picked.")
+    same(await pg.input_value("#st-style"), mine["id"], "the picked one stays")
+    # A starter can be looked at and copied, not changed.
+    await pg.select_option("#st-style", STARTER)
+    await pg.click("#st-edit")
+    same((await pg.is_disabled("#se-name"), await pg.is_visible("#se-save"), await pg.is_visible("#se-delete")), (True, False, False), "a starter")
+    await shot(pg, "style-starter")
+    await pg.click("#se-copy")
+    await pg.wait_for_function("document.getElementById('se-name').value === 'Street documentary copy'")
+    await pg.click("#se-save")
+    await pg.wait_for_selector("#se", state="hidden")
+    same(await pg.eval_on_selector_all("#st-style optgroup[label=Yours] option", "e => e.map(o => o.textContent)"),
+         ["<i>Mine</i>", "Street documentary copy"], "yours")
+    # Delete one, and get it back from its file.
+    await pg.select_option("#st-style", mine["id"])
+    await pg.click("#st-edit")
+    await pg.click("#se-delete")
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.wait_for_selector("#st-boxes", state="hidden")
+    await pg.set_input_files("#import-input", [{"name": file.suggested_filename, "mimeType": "application/json",
+                                                "buffer": Path(await file.path()).read_bytes()}])
+    await pg.wait_for_function("document.querySelectorAll('#st-style optgroup[label=Yours] option').length === 2")
+    # On a phone.
+    await pg.click("#st-new")
+    await pg.click("#se [data-se=blank]")
+    await pg.set_viewport_size({"width": 390, "height": 780})
+    same(await pg.evaluate("document.querySelector('.se-panel').scrollWidth <= 390"), True, "fits a phone")
+    await shot(pg, "style-phone")
+
+
 @check(own=True)
 async def page_works_without_the_text_model(ctx, url, server, place):
     await asyncio.to_thread(server.stop)
@@ -1345,6 +1427,13 @@ async def page_works_without_the_text_model(ctx, url, server, place):
     same(await pg.is_disabled("#st-write"), True, "Write prompt")
     await pg.click("#top-gen-btn")
     same((await sent_graph(pg, 1))["positive"].startswith("a heron, medium-wide shot"), True, "it still generates")
+    await pg.click("#st-new")
+    await pg.wait_for_selector("#se")
+    same((await pg.is_disabled("#se-make"), "You can start blank." in await pg.text_content("#se-new-note")), (True, True), "New style")
+    await pg.click("#se [data-se=blank]")
+    await pg.fill("#se-medium", "linocut print")
+    await pg.click("#se-save")
+    await pg.wait_for_function("document.getElementById('st-prompt').value === 'a heron, linocut print'")
 
 
 @check(both=True)
@@ -1463,6 +1552,7 @@ async def main(wanted: list[str]) -> int:
             async def run(name, fn, place):
                 async with at_once:
                     ctx, errors = await b.new_context(), []
+                    ctx.set_default_timeout(15_000)
                     mine = await asyncio.to_thread(Server) if fn in OWN else server
                     ctx.on("weberror", lambda e: errors.append(str(e.error)))
                     try:
@@ -1481,7 +1571,8 @@ async def main(wanted: list[str]) -> int:
                         print(f"  ok    {name}")
                     except Exception as e:  # noqa: BLE001
                         failed.append(name)
-                        print(f"  FAIL  {name}: {type(e).__name__}: {str(e)[:900]}")
+                        at = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == __file__]
+                        print(f"  FAIL  {name}, line {at[1] if len(at) > 1 else at}: {type(e).__name__}: {str(e)[:900]}")
                     finally:
                         await ctx.close()
                         if mine is not server:

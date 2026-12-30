@@ -40,7 +40,7 @@ def test_sentences(base):
     assert sd.compile(SUBJECT, style(base), ["soft smile"])["positive"] == (
         "Street documentary photograph, full body shot of an old fisherman mending a net, soft smile. "
         "The setting is a wet harbour quay. Lighting: overcast light. "
-        "Camera: low angle, 35mm lens, deep focus, Tri-X grain. Mood: quiet. Colours: slate blue. "
+        "Camera: low angle, 35mm lens, deep focus, Tri-X grain. Mood: quiet. Colors: slate blue. "
         "Details: worn rope.")
 
 

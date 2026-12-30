@@ -240,7 +240,7 @@ _SHAPE = """{"name": "2 to 4 words",
  "angle": "e.g. eye level, low angle, overhead", "lens": "e.g. 35mm lens; empty if not a photo or film",
  "depth": "depth of field; empty if not a photo or film", "film": "film stock, grain, print or surface finish",
  "setting": "a kind of place that suits any subject, or empty",
- "lighting": ["..."], "palette": ["colours"], "mood": ["..."], "detail": ["textures and qualities to show"],
+ "lighting": ["..."], "palette": ["colors"], "mood": ["..."], "detail": ["textures and qualities to show"],
  "negative": "comma-separated terms for what would spoil this look",
  "format": "portrait, landscape or square"}"""
 

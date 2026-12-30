@@ -1,6 +1,6 @@
 """An image style, and the simple prompt made from one (IMAGE_STYLES_PLAN.md S-1).
 
-A style is the look of a picture (kind of photo or medium, shot, lens, light, colours…) for one model
+A style is the look of a picture (kind of photo or medium, shot, lens, light, colors…) for one model
 type. `compile` joins it with a subject by a fixed template: same input, same prompt, no text model.
 The page and the server both use this file, so nothing here may need a browser (or `ui.*` at import).
 
@@ -23,7 +23,7 @@ LIST_FIELDS = ("lighting", "palette", "mood", "detail")
 LABELS = {
     "name": "Name", "base": "Model type", "medium": "Kind of picture", "shot": "Shot", "angle": "Angle",
     "lens": "Lens", "depth": "Depth of field", "film": "Film or finish", "setting": "Setting",
-    "lighting": "Lighting", "palette": "Colours", "mood": "Mood", "detail": "Details",
+    "lighting": "Lighting", "palette": "Colors", "mood": "Mood", "detail": "Details",
     "negative": "Negative prompt", "width": "Width", "height": "Height", "steps": "Steps", "cfg": "CFG",
 }
 
@@ -49,10 +49,10 @@ TYPES = {
     "FLUX.2": Type("sentences", (60, 140), _PROSE_FAULTS,
                    "Write flowing, concrete sentences, as if describing a finished picture to someone who can't see it. "
                    "Start with the kind of picture, the shot and the subject. Then the setting, the light and where it "
-                   "comes from, the camera, and the colours. No keyword lists."),
+                   "comes from, the camera, and the colors. No keyword lists."),
     "Z-Image": Type("sentences", (80, 180), _PROSE_FAULTS,
                     "Write precise, factual sentences. Start with the kind of picture, the shot and the subject. Then "
-                    "say what is where in the frame, materials and textures, the light, and the colours. "
+                    "say what is where in the frame, materials and textures, the light, and the colors. "
                     "No keyword lists and no praise such as 'masterpiece'."),
     "FLUX": Type("sentences", (60, 140), _PROSE_FAULTS,
                  "Write natural, concrete sentences. Start with the kind of picture, the shot and the subject. Then the "
@@ -247,7 +247,7 @@ def _sentences(subject: str, s: dict) -> list[str]:
     if setting:
         out.append(f"The scene is {setting}." if _PLACE.match(setting) else f"The setting is {setting}.")
     out += [named("Lighting", s["lighting"]), named("Camera", camera), named("Mood", s["mood"]),
-            named("Colours", s["palette"]), named("Details", s["detail"])]
+            named("Colors", s["palette"]), named("Details", s["detail"])]
     return [p for p in out if p]
 
 

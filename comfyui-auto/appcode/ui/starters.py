@@ -27,7 +27,7 @@ LOOKS = {
         "angle": "slightly low angle", "lens": "50mm lens", "depth": "moderate depth of field",
         "setting": "a spacious minimal interior with a clean floor",
         "lighting": ["bright directional daylight", "crisp soft-edged shadows"],
-        "palette": ["restrained tones", "one strong accent colour"], "mood": ["confident", "poised"],
+        "palette": ["restrained tones", "one strong accent color"], "mood": ["confident", "poised"],
         "detail": ["visible fabric weave and folds", "clear full silhouette"],
         "negative": _NOT_A_PHOTO + ", close-up, cropped head, cropped feet, out of frame",
         "by": {"SDXL": {"shot": "full body shot, head to toe, shoes visible"}}},
@@ -36,7 +36,7 @@ LOOKS = {
         "medium": "candid street documentary photograph", "shot": "medium-wide shot with the surroundings visible",
         "angle": "eye level", "lens": "35mm lens", "depth": "deep focus", "film": "fine 35mm film grain",
         "setting": "an everyday city street", "lighting": ["available daylight"],
-        "palette": ["true-to-life colours"], "mood": ["unposed", "observed"],
+        "palette": ["true-to-life colors"], "mood": ["unposed", "observed"],
         "detail": ["worn surfaces", "small everyday objects"],
         "negative": _NOT_A_PHOTO + ", posed, studio lighting, studio backdrop, oversaturated"},
     "film-still": {
@@ -73,14 +73,14 @@ LOOKS = {
         "lighting": ["dramatic sunbeams through cloud", "glowing rim light"],
         "palette": ["deep greens", "burnished gold"], "mood": ["epic", "mysterious"],
         "detail": ["ornate materials", "loose edges away from the focal point"],
-        "negative": "photograph, 3D render, anime, flat colours, modern objects, frame"},
+        "negative": "photograph, 3D render, anime, flat colors, modern objects, frame"},
     "anime-key-art": {
         "name": "Anime key art", "size": PORTRAIT,
         "medium": "anime key visual illustration", "shot": "three-quarter shot", "angle": "dynamic low angle",
         "film": "clean line art with cel shading", "setting": "a detailed painted background",
-        "lighting": ["bright rim light", "soft bloom"], "palette": ["vivid saturated colours"],
+        "lighting": ["bright rim light", "soft bloom"], "palette": ["vivid saturated colors"],
         "mood": ["energetic", "hopeful"], "detail": ["expressive eyes", "wind-blown hair and cloth"],
-        "negative": "photograph, realistic skin, 3D render, sketch, messy lines, muted colours"},
+        "negative": "photograph, realistic skin, 3D render, sketch, messy lines, muted colors"},
 }
 
 

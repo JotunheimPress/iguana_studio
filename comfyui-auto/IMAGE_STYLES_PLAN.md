@@ -131,7 +131,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 - Ticket: #55
 - Done 2026-12-30: tests/browser.py → all checks pass, 5 new ones for styles in the page; pytest 461 passed; screenshots looked at.
 
-### [ ] S-5: Make, change and copy styles
+### [x] S-5: Make, change and copy styles
 - Files: `appcode/ui/style_editor.py` (new), `appcode/ui/styles.py`, `appcode/static/iguana.css`, `tests/browser.py`
 - Values: "New style" asks for a description ("grainy 1970s street photo, full body, wide lens") and opens the AI's draft in the editor, unsaved;
   "Blank" skips the AI. The editor has every field in plain words, "Use the current size and settings", Save, Copy, Copy to another model
@@ -140,6 +140,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   model: Blank still works. Screenshots looked at.
 - Needs: S-4
 - Ticket: #56
+- Done 2026-12-30: tests/browser.py → all checks pass, 1 new one for the editor; pytest 461 passed; screenshots looked at, also at phone width.
 
 ### [ ] S-6: The starters, judged on real pictures
 - **Uses the graphics card and the text model: ask first,** and at a time the user picks. Nothing to undo.

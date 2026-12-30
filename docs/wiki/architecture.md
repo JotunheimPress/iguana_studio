@@ -57,7 +57,7 @@ that files never pass through Python.
 
 - **Everything request/response is a BFF call** ("backend for frontend"): Python classes under
   `appcode/bff/` whose methods the page calls as if they were local. `Studio` (models, LoRAs,
-  ComfyUI's status, `generate`, `job`, `cancel`, `collected`, and `follow`, the progress stream) and
+  ComfyUI's status, `generate`, `job`, `cancel`, `collected`, and `watch`, the progress stream) and
   `Legacy` (`list`: what the old server gallery has). `/iguana/bff-docs` lists them.
 - **Binary stays plain HTTP**, as routes `service.py` registers in front of pytincture's own:
 
@@ -76,30 +76,35 @@ that files never pass through Python.
 
 ## A job, end to end
 
-1. The page sends `Studio.generate(task, fields, upload_ids)`. `jobs.params_for` checks and
+1. The page sends `Studio.generate(task, fields, upload_ids, ui, browser)`. `jobs.params_for` checks and
    converts the fields; a bad value fails the request, not a queued job.
-2. A thread builds the graph (`workflows/`), opens ComfyUI's websocket, then queues the graph
+2. `jobs.start` writes the job and its source images to `data/queue/<job id>/` and puts it in line. One worker
+   thread takes jobs from it one at a time, so ComfyUI never has two of ours. People take turns
+   (`services/waiting.py` `order()`): next is whoever has gone longest since a job of theirs started. A person is the
+   name a sign-in proxy sends, or else the browser, by a random id it keeps (`iguana.browser`).
+3. The worker builds the graph (`workflows/`), opens ComfyUI's websocket, then queues the graph
    with the same client id. Opening the socket first means no early progress message is missed.
-3. ComfyUI's `progress` messages give the step; `jobs.view()` adds the phase (from the running
+4. ComfyUI's `progress` messages give the step; `jobs.view()` adds the phase (from the running
    node's class) and an ETA measured from the steps so far.
-4. The page follows the job over `Studio.follow()`, a stream that sends changes and a heartbeat.
+5. The page follows all its browser's jobs over one `Studio.watch()`, a stream that sends changes and a heartbeat.
    It ends itself after `IGUANA_STREAM_BUDGET` seconds and the page reconnects, which is how a
-   30-minute video gets past pytincture's 300 s stream limit. The job id is in `localStorage`
-   (`iguana.jobs`), so a reload, or another tab, picks it up.
-5. When it finishes, `client.py` downloads the outputs into `data/held/<job id>/`, and uploaded
-   sources are deleted. ComfyUI's own copies are in its temp folder (`workflows/scratch.py`); a video's is
+   30-minute video gets past pytincture's 300 s stream limit. The job ids are in `localStorage`
+   (`iguana.jobs`), so a reload, or another tab, picks them up.
+6. When it finishes, `client.py` downloads the outputs into `data/held/<job id>/`, and the job's
+   folder in `data/queue/` is deleted. ComfyUI's own copies are in its temp folder (`workflows/scratch.py`); a video's is
    deleted (`services/leftovers.py`).
-6. The page fetches each file from `/held/`, saves it with its settings record (`services/meta.py`: what the
+7. The page fetches each file from `/held/`, saves it with its settings record (`services/meta.py`: what the
    server ran with, the seed it picked, the page's own control values), and only then calls
    `Studio.collected()`, which deletes the held copy. Anything not collected is deleted after 24 hours.
 
 If the websocket can't be had, or drops, the job falls back to polling ComfyUI's `/history`.
-It is never queued twice. Running jobs live in memory only, one thread each, with no queue; held
-outputs survive a restart.
+It is never queued twice. While ComfyUI is down the line waits. After a restart of Iguana the waiting jobs and
+held outputs are still there; the job that was running is stopped in ComfyUI and ends with an error, not run again,
+in case it was what brought the machine down.
 
-`Studio.cancel(job_id)` stops a job. `client.cancel` removes it from ComfyUI's queue and
-interrupts it, naming its prompt id in both calls so no other app's job is touched. The job's
-thread stops waiting, downloads nothing, and the job ends with the status `cancelled`.
+`Studio.cancel(job_id)` stops a job. One still in line just leaves it. For the running one, `client.cancel` removes it from ComfyUI's queue and
+interrupts it, naming its prompt id in both calls so no other app's job is touched. The
+worker stops waiting, downloads nothing, and the job ends with the status `cancelled`.
 
 ## Security
 

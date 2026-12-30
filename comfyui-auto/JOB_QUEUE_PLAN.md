@@ -129,13 +129,14 @@ None.
 - Ticket: #48
 - Done 2026-12-30: tests/browser.py → PASS, 57 checks (3 new, each with a server of its own); pytest tests → 380 passed. Screenshots looked at, 1280 and 768 px wide.
 
-### [ ] S-6: Documentation
+### [x] S-6: Documentation
 - Files: `README.md`, `comfyui-auto/CLAUDE.md`, `docs/wiki/architecture.md`, `docs/wiki/troubleshooting.md`, `docs/wiki/getting-started.md`
 - Values: "Jobs live in memory" and "Jobs disappeared after a restart" are rewritten; taking turns, the limit and its
   setting, and what waits on the server's disk (D-9) are described; `who.py`'s note gets D-5's exception.
 - Check: `grep -rn "memory only\|live in memory" README.md docs comfyui-auto/CLAUDE.md` finds nothing about jobs.
 - Needs: S-5
 - Ticket: #49
+- Done 2026-12-30: the grep finds nothing; `docs/wiki/modes.md` was changed too.
 
 ### [ ] S-7: Installed and tried with real jobs
 - **Changes a running service: ask first.** It restarts Iguana, which ends any job running then. Undo: tag the current image

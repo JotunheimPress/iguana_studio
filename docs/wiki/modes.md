@@ -18,9 +18,12 @@ Any result can be sent straight into Refine, Edit or Animate from its "⋯" menu
 
 ## Stopping a job
 
-While a job runs, its card shows the step, the time left and a **Cancel** button. Cancel stops
-the job within a second or two, whether it is still waiting its turn or already drawing. The
-card then reads "Cancelled." and nothing is saved, not even a job that finished at the same
+You can press Generate again while a job runs: each press adds a job, with the settings as they are at that moment,
+to a list above the results. The running one shows the step and the time left; the others say how many jobs are ahead
+of them. Jobs run one at a time, and people sharing the server take turns.
+
+Every job in the list has a **Cancel** button. One that waits is gone at once; the running one stops between two
+steps. Nothing is saved of a cancelled job, not even if it finished at the same
 moment. Only your job is stopped: anything another app has running in ComfyUI carries on.
 
 ## Generate

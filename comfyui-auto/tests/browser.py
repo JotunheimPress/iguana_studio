@@ -1542,9 +1542,12 @@ async def page_style_editor_waits_safely(ctx, url, server, place):
 
 @check()
 async def page_has_a_style_guide(ctx, url, server, place):
+    # A browser may hold the stylesheet from before there were styles; the page must not use that one.
+    await ctx.route("**/istatic/iguana.css", lambda r: r.fulfill(body="", content_type="text/css"))
     pg = await page(ctx, url)
     await model(pg, SDXL)
     await pg.click("#st-guide")
+    same(await pg.evaluate("getComputedStyle(document.getElementById('sg')).position"), "fixed", "over the page, not under it")
     same(await pg.eval_on_selector_all(".sg-look h3", "e => e.length"), 9, "eight looks and the comparison")
     same(await pg.eval_on_selector_all(".sg-mine", "e => [...new Set(e.map(x => x.dataset.base))]"), ["SDXL"], "the picked model's")
     await until(pg, "async () => { const i = document.querySelector('#sg-editorial-portrait img'); return i.complete && i.naturalWidth > 300; }")

@@ -65,7 +65,9 @@ class Iguana(MainWindow):
 
     def load_ui(self):
         link = js.document.createElement("link")
-        link.rel, link.href = "stylesheet", "/istatic/iguana.css"
+        # ?v=2: some browsers hold a copy from before service.py's Fresh, and never ask for a new one,
+        # not even on a hard refresh. Under this address every copy is checked on each load.
+        link.rel, link.href = "stylesheet", "/istatic/iguana.css?v=2"
         js.document.head.appendChild(link)
         self.set_theme("dark")
         js.document.title = "Iguana Studio"

@@ -1,8 +1,8 @@
 """Iguana Studio — the pytincture page (served at /iguana/; `/` redirects here).
 
-The shell — top bar with the ComfyUI status, the prompt rail (ui/sidebar.py, LoRAs in
-ui/loras.py), the mode tabs — and the wiring between the modes' control bars (ui/panels.py), the
-job card and results (ui/jobs.py) and the gallery (ui/gallery.py). What the user makes is kept on
+The wiring between the frame (ui/shell.py), the form (ui/sidebar.py, LoRAs in ui/loras.py, the modes'
+controls in ui/panels.py), the job card and results (ui/jobs.py), the styles (ui/styles.py,
+ui/style_guide.py) and the gallery (ui/gallery.py). What the user makes is kept on
 their own computer (ui/store.py, ui/place.py), never on the server.
 """
 from __future__ import annotations
@@ -21,17 +21,17 @@ from ui.panels import Panels, panels_html
 from ui.pending import browser_id
 from ui.place import Place, notice_html
 from ui.prompt import SIDEBAR_UNUSED, active_prompt
-from ui.sidebar import Sidebar, sidebar_html
+from ui.shell import LIBRARY, MODES as SHOWN, Shell, narrow, shell_html
+from ui.sidebar import Sidebar, form_html
 from ui.store import StoreError, store
 from ui.style_editor import StyleEditor
-from ui.style_guide import StyleGuide
+from ui.style_guide import StylesScreen, screen_html
 from ui.styles import Styles
 from ui.transfer import Transfer, buttons_html
 
 APP_ENTRYPOINT = "Iguana"
 
-MODES = [("generate", "Generate"), ("person", "Person"), ("refine", "Refine"),
-         ("edit", "Edit"), ("animate", "Animate")]
+MODES = [(mode, about[0]) for mode, about in SHOWN.items()]
 COMFY_POLL_MS = 10_000
 TASK = {"generate": "text2img", "person": "pulid", "refine": "img2img",
         "edit": "kontext", "animate": "img2vid"}
@@ -59,36 +59,23 @@ EMPTY_PROMPT = {
 
 class Iguana(MainWindow):
     layout_config = LayoutConfig(rows=[
-        CellConfig(id="top", height="48px"),
         CellConfig(id="main", grow=1),
     ])
 
     def load_ui(self):
         link = js.document.createElement("link")
-        # ?v=2: some browsers hold a copy from before service.py's Fresh, and never ask for a new one,
-        # not even on a hard refresh. Under this address every copy is checked on each load.
-        link.rel, link.href = "stylesheet", "/istatic/iguana.css?v=2"
+        # Not iguana.css: some browsers hold a copy of that from before service.py's Fresh, and never
+        # ask for a new one, not even on a hard refresh.
+        link.rel, link.href = "stylesheet", "/istatic/studio.css"
         js.document.head.appendChild(link)
         self.set_theme("dark")
         js.document.title = "Iguana Studio"
         state = load_state()
         self.mode = state.get("__mode") if state.get("__mode") in dict(MODES) else "generate"
 
-        self.get_cell("top").getContainer().innerHTML = (
-            '<div class="topbar"><h1>Iguana <span>Studio</span></h1>'
-            '<div class="flex-gap"><div class="status-dot" id="status-dot"></div>'
-            '<span class="status-label" id="status-label">Connecting…</span>'
-            '<button class="btn-free" id="free-btn" hidden '
-            'title="Unload ComfyUI\'s models from the GPU">Free memory</button></div>'
-            '<div class="topbar-right"><button class="btn-generate" id="top-gen-btn">Generate'
-            '</button></div></div>')
-        tabs = "".join(f'<div class="mode-tab" data-mode="{m}">{label}</div>' for m, label in MODES)
-        self.get_cell("main").getContainer().innerHTML = (
-            '<div class="layout">' + sidebar_html()
-            + '<div class="workspace" id="workspace">'
-            f'<div class="mode-tabs" id="mode-tabs">{tabs}</div>'
-            + panels_html() + output_html() + notice_html() + gallery_html(buttons_html())
-            + '</div></div>')
+        self.get_cell("main").getContainer().innerHTML = shell_html(
+            notice_html(), form_html(panels_html()) + output_html(), screen_html(), gallery_html(buttons_html()))
+        self.shell = Shell(self._on_screen)
 
         self.ready = False                       # the store is there and the lists are loaded
         self.comfy_up = False
@@ -105,8 +92,9 @@ class Iguana(MainWindow):
         self.styles.mount()
         self.style_editor = StyleEditor(self.styles, self.panels)
         self.style_editor.mount()
-        self.style_guide = StyleGuide(self.styles)
-        self.style_guide.mount()
+        self.styles_screen = StylesScreen(self.styles, self.panels, lambda: self.switch_mode("generate"))
+        self.styles_screen.mount()
+        self.styles.on_guide = lambda: self.shell.show("styles")
         self.jobs = JobView(self._sync_button, self.check_comfy)   # a job changes what is loaded
         self.menu = ItemMenu(on_send=self.send_to, on_delete=self._delete,
                              on_reuse=lambda name: spawn(self.reuse(name), "reuse settings"),
@@ -121,10 +109,10 @@ class Iguana(MainWindow):
         self.place.offer, self.place.changed = self.transfer.offer, self._show_store
         self.refreshing = self.changed = False
         by_id("output-area").addEventListener("click", proxy(self._on_result_click))
-        by_id("mode-tabs").addEventListener("click", proxy(self._on_tab))
         by_id("top-gen-btn").addEventListener("click", proxy(lambda e: spawn(self.generate(), "generate")))
         by_id("free-btn").addEventListener("click", proxy(lambda e: spawn(self.free_memory(), "free memory")))
-        self._show_mode()
+        self.shell.mount()
+        self.shell.show(self.shell.asked_for() or self.mode, remember=False)
         self.check_comfy()
         js.setInterval(proxy(lambda: self._tick()), COMFY_POLL_MS)
         spawn(self._boot(), "boot")
@@ -172,17 +160,19 @@ class Iguana(MainWindow):
         finally:
             self.refreshing = False
 
-    # --- modes --------------------------------------------------------------------
-    def _on_tab(self, ev):
-        tab = ev.target.closest(".mode-tab")
-        if tab:
-            self.switch_mode(str(tab.getAttribute("data-mode")))
+    # --- screens and modes ------------------------------------------------------------
+    def _on_screen(self, screen: str):
+        self.gallery.show(screen == "gallery")
+        self.styles_screen.show(screen == "styles")
+        if screen not in LIBRARY:
+            self.mode = screen
+            save_state({"__mode": self.mode})
+            self._show_mode()
+            self.sidebar.update(save=False)
+        self._sync_button()
 
     def switch_mode(self, mode: str):
-        self.mode = mode
-        save_state({"__mode": self.mode})
-        self._show_mode()
-        self.sidebar.update(save=False)
+        self.shell.show(mode)
 
     # --- gallery actions -----------------------------------------------------------------
     def send_to(self, mode: str, name: str):
@@ -205,7 +195,6 @@ class Iguana(MainWindow):
         blob = await self._blob(name)
         if blob is None:
             return
-        self.gallery.close()
         self.panels.set_source(mode, name, blob)
         self.switch_mode(mode)
         by_id("ctrl-" + mode).scrollIntoView()
@@ -239,7 +228,6 @@ class Iguana(MainWindow):
                 f"Replace the current prompt and {dict(MODES)[mode]} settings with those of {name}?",
                 title="Reuse settings", ok_text="Replace"):
             return
-        self.gallery.close()                     # and the viewer with it
         self.switch_mode(mode)
         if mode not in SIDEBAR_UNUSED:
             self.sidebar.apply(values)
@@ -272,8 +260,6 @@ class Iguana(MainWindow):
             by_id("output-placeholder").classList.remove("hidden")
 
     def _show_mode(self):
-        for tab in js.document.querySelectorAll(".mode-tab"):
-            tab.classList.toggle("active", tab.getAttribute("data-mode") == self.mode)
         self.panels.show(self.mode)
         self.styles.show()
         by_id("lora-section").classList.toggle("hidden", self.mode not in LORA_MODES)
@@ -282,7 +268,8 @@ class Iguana(MainWindow):
     def _sync_button(self):
         btn = by_id("top-gen-btn")
         btn.disabled = self.sending
-        btn.textContent = "Sending…" if self.sending else "Generate"
+        btn.textContent = ("Sending…" if self.sending else "Generate")
+        btn.hidden = self.shell.screen in LIBRARY
         by_id("free-btn").disabled = self.freeing or self.jobs.busy     # unloading under our own job would break it
 
     # --- generate ---------------------------------------------------------------------
@@ -298,7 +285,6 @@ class Iguana(MainWindow):
 
     async def _add_job(self):
         """Add a job to the queue with the page's settings as they stand now."""
-        self.gallery.close()                     # it covers the output area
         mode = self.mode
         if not self.comfy_up:
             await message.alert("ComfyUI is not running — start the backends first.",
@@ -319,6 +305,8 @@ class Iguana(MainWindow):
                                 EMPTY_PROMPT.get(mode, "Write a prompt first."), title=title)
             return
         self.jobs.send(TASK[mode], prompt[:80], "Uploading…" if files else "Queuing…")
+        if narrow():                             # the results are under the form there
+            by_id("output-area").scrollIntoView()
         try:
             # Everything is read before the upload: the page can be changed meanwhile.
             fields = {**self.panels.fields(mode), "prompt": prompt}

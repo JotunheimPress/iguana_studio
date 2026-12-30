@@ -89,10 +89,10 @@ comfyui-auto/
 │   ├── meta.py          # an output's settings record; reads the old gallery's .meta/
 │   └── vram.py          # the card's GPU memory figures from ComfyUI's /system_stats
 ├── appcode/             # pytincture modules_path — the page
-│   ├── iguana.py        #   shell: top bar, layout, mode tabs, generate/upload, wiring
+│   ├── iguana.py        #   the page: generate/upload, and the wiring between the parts
 │   ├── ui/              #   browser-only modules (see "The pytincture page")
 │   ├── bff/             #   studio.py (models, jobs, progress stream) · legacy.py (the old gallery, read only) · writer.py (streams: writing outlasts a plain call)
-│   ├── static/          #   served at /istatic: iguana.css, store-folder.js, store.js, zip.js
+│   ├── static/          #   served at /istatic: studio.css, store-folder.js, store.js, zip.js
 │   └── wapyt-*.whl      #   the BROWSER's wapyt (git-ignored; dev_wheel.sh / the Containerfile)
 ├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · test_cancel.py · test_waiting.py · test_queue.py · test_meta.py · test_vram.py · test_held.py · test_leftovers.py · browser.py (storage and page, stand-in ComfyUI) · smoke.py (Playwright)
 ├── run.py               # CLI alternative (text2img / img2img / video only)
@@ -218,7 +218,7 @@ kept where the browser runs; the server has no gallery.
 
 ### Image styles (Generate only)
 
-`IMAGE_STYLES_PLAN.md` has every decision. A style is a look for one model type; the subject is the rail's text box.
+`IMAGE_STYLES_PLAN.md` has every decision. A style is a look for one model type; the subject is the form's first text box.
 
 - **`ui/style_doc.py`** is the document, its check, the dropdowns' `overrides()`, the fixed template `compile()` and
   `join_negative()`. The server imports it too, as `appcode.ui.style_doc`: nothing in it may need a browser.
@@ -229,7 +229,8 @@ kept where the browser runs; the server has no gallery.
 - **`bff/writer.py` streams with a heartbeat**, because pytincture ends a plain call after 30 s (35 s in the page).
 - **The user's styles** are in their own IndexedDB `iguana_styles` or `iguana-data/styles.json`. The gallery's database stays at
   version 1, so an older Iguana can still open it. Read them through JSON: Pyodide gives `JsNull` for a null, not None.
-- **`ui/style_guide.py`** is the in-app guide: a text per starter and `static/samples/*.webp`. A changed starter needs its samples
+- **`ui/style_guide.py`** is the Styles screen: a card per style, and a window for each with, for a starter, its text and
+  `static/samples/*.webp`. A changed starter needs its samples
   drawn again (a test only checks that they are there).
 - **A starter's id must not change** (`ui/starters.py`): pictures' settings and the page's state hold it.
 
@@ -239,8 +240,19 @@ inside a class is name-mangled by Python; `float("140px")` fails where JS `parse
 
 ## The GUI
 
-A left rail holds the **manual prompt box** and a handful of modifier dropdowns; a right panel
-holds mode-specific generation controls; below sits the output view and a gallery.
+**The look is the one Whimsy and npc_maker share ("Ember")**, by the user's decision of 2026-12-30: a menu on the left, a
+top bar with pills, one screen per task, and a window for what is looked at closely. New UI follows it. Don't add panels
+under or beside what is there; give a task its own screen or `Modal`.
+
+- **`ui/shell.py`** is the frame: the menu, the five colourways (`data-ptheme`, `iguana.theme` in localStorage), the address
+  (`#/styles`), and `Modal`. The five modes share the "make" screen; Styles and Gallery have their own.
+- **Screens are shown and hidden, never drawn again**: the modules find their elements by id for as long as the page lives.
+- **`static/studio.css`** has npc_maker's variables and pieces under `ig-` names. The older rules use names (`--accent`,
+  `--surface`…) that point at them.
+- **Don't name the stylesheet `iguana.css` again.** Some browsers hold a copy of that one and never ask for a new one.
+
+The form holds the **manual prompt box**, the mode's own controls, LoRAs and the modifier dropdowns, each in a card; the
+results are beside it, and under it on a phone.
 
 **The prompt is written by hand.** As of 2026-08-27 the rail is prompt-first: you type the subject
 into the textarea and the remaining dropdowns only *append* modifiers to it. The old
@@ -379,13 +391,6 @@ dropdowns carried the subject.)
 That order is fixed in code and is **independent of the sidebar's visual order** — reordering the
 markup does not reorder the prompt.
 
-The prompt box and the preview share a `.prompt-sticky` wrapper (`position: sticky`) so both stay
-pinned while the modifier dropdowns scroll under them. Its `top: -14px` / `padding-top: 14px` pair
-cancels `.sidebar-inner`'s padding so the block lands flush when pinned, and the negative side
-margins bleed its background to the rail edges — without them the scrolling selects show through
-the gutters. Both halves are height-capped (`34vh` textarea, `16vh` preview) so the pinned block
-can never grow over the whole rail.
-
 **State** persists to `localStorage` under key `studio_v1` — prompt fields, mode, and
 per-mode generation settings.
 
@@ -398,11 +403,8 @@ sidebar asks first, and a saved dropdown value that no longer exists falls back 
 They are kept by the store, with the gallery. `store.js` bounds sizes (name ≤ 80, value ≤ 4000, ≤ 40 fields)
 but leaves which field ids exist to the page.
 
-**Gallery** — collapsed it is just a header strip under the output area. Open, it *takes over the
-display area*: `.gallery-section` gets `flex: 1` and `.output-area` is hidden (via a
-`gallery-open` class on `.workspace` — the output area is an earlier sibling, so no CSS
-combinator reaches it), giving the grid the workspace's full width and height. Tiles wrap into
-rows and the panel scrolls vertically.
+**Gallery** — a screen of its own, drawn only while it is shown (`GalleryView.show`). Tiles wrap into rows and the panel
+scrolls vertically.
 
 It is **virtualised**: `galleryItems` holds the whole file list and only the rows in view are
 built as elements, so a few thousand outputs cost the same as a few dozen. `renderGalleryWindow()`

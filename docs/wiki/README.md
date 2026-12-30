@@ -19,7 +19,7 @@ guide** explains how the app is built and points into the detailed notes
 |---|---|
 | [Getting started](getting-started.md) | Requirements, installing, the first start, opening it from other devices, settings |
 | [The five modes](modes.md) | Generate, Person, Refine, Edit and Animate: what each does and how to drive it |
-| [Writing prompts](prompts.md) | The prompt sidebar, the modifier dropdowns, saved prompts, what is remembered |
+| [Writing prompts](prompts.md) | The prompt form, the modifier dropdowns, saved prompts, what is remembered |
 | [Models](models.md) | Which model families work, the files each mode needs, per-model defaults, LoRAs |
 | [Results and the gallery](gallery.md) | Results, the gallery, the full-screen viewer, sending images between modes, deleting |
 | [Troubleshooting](troubleshooting.md) | Out of memory, lost jobs, models that ignore the prompt, and other problems seen so far |

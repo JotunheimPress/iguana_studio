@@ -3,8 +3,7 @@
 What is in it comes from the store (ui/store.py): the browser's own storage or a folder on this
 computer. Nothing here asks the server.
 
-Gallery: collapsed it is a header strip; open, it takes over the workspace (the output area
-hides). It is VIRTUALISED: `items` is the whole list and only the rows in view (plus
+Gallery: a screen of its own (ui/shell.py), drawn only while it is shown. It is VIRTUALISED: `items` is the whole list and only the rows in view (plus
 OVERSCAN) are built, so thousands of outputs cost what a few dozen do. Tile geometry comes from
 CSS custom properties (--gtile, --gitem-h, --ggap) so restyling keeps the row math right; tiles
 stay hard-sized. A tile's picture is an object URL, made when the tile comes into view (`Thumbs`).
@@ -79,15 +78,13 @@ def fmt_size(n: int) -> str:
 
 def gallery_html(extra: str = "") -> str:
     """`extra`: more buttons for the header."""
-    return ('<div class="gallery-section" id="gallery-section">'
-            '<div class="gallery-header" id="gallery-header"><span class="gallery-title">Gallery</span>'
+    return ('<div class="gallery-header" id="gallery-header"><h1 class="ig-h1">Gallery</h1>'
             '<span class="gallery-count" id="gallery-count">loading…</span>'
             '<span class="gallery-place" id="gallery-place"></span>'
             + extra +
-            '<button type="button" class="btn-notice" id="gallery-place-btn" hidden></button>'
-            '<span class="gallery-toggle-icon" id="gallery-icon">▼</span></div>'
+            '<button type="button" class="btn-notice" id="gallery-place-btn" hidden></button></div>'
             '<div class="gallery-grid" id="gallery-grid"><div class="gallery-sizer" id="gallery-sizer">'
-            '<div class="inner" id="gallery-inner"></div></div></div></div>')
+            '<div class="inner" id="gallery-inner"></div></div></div>')
 
 
 class Thumbs:
@@ -235,18 +232,16 @@ class ItemMenu:
 
 
 class GalleryView:
-    def __init__(self, on_toggle=None) -> None:
+    def __init__(self) -> None:
         self.items: list[dict] = []
         self.is_open = False
         self.key = ""
         self.pending = False
-        self.on_toggle = on_toggle or (lambda is_open: None)
         self.viewer: Viewer | None = None
         self.thumbs = Thumbs()
         self.place = ""
 
     def mount(self, menu: ItemMenu) -> None:
-        by_id("gallery-header").addEventListener("click", proxy(lambda e: self.toggle()))
         grid = by_id("gallery-grid")
         grid.addEventListener("scroll", proxy(lambda e: self.schedule(False)))
         grid.addEventListener("click", proxy(self._on_click))
@@ -277,22 +272,17 @@ class GalleryView:
         self.viewer.open(name)
 
     # --- open / close -----------------------------------------------------------------
-    def toggle(self) -> None:
-        self.is_open = not self.is_open
-        for el_id, cls in (("gallery-grid", "open"), ("gallery-icon", "open"),
-                           ("gallery-section", "open")):
-            by_id(el_id).classList.toggle(cls, self.is_open)
-        by_id("workspace").classList.toggle("gallery-open", self.is_open)
-        self.on_toggle(self.is_open)
-        if self.is_open:
+    def show(self, on: bool) -> None:
+        """The gallery's screen came up, or went."""
+        if not on and self.viewer is not None:
+            self.viewer.close()
+        if on == self.is_open:
+            return
+        self.is_open = on
+        by_id("gallery-grid").classList.toggle("open", on)
+        if on:
             self.key = ""
             spawn(self.load(), "gallery")
-
-    def close(self) -> None:
-        if self.viewer is not None:
-            self.viewer.close()
-        if self.is_open:
-            self.toggle()
 
     # --- data -------------------------------------------------------------------------
     async def load(self) -> None:

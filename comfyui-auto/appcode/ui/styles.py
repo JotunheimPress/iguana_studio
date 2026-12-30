@@ -28,7 +28,7 @@ KEPT = ("st-style", "st-prompt", "st-negative", "st-by", "st-neg-by")
 
 def picker_html() -> str:
     return ('<div id="st-pick" class="hidden"><div class="section-label sb-head">Image style'
-            '<button class="st-link" id="st-guide" title="Every starter, with samples and what it is good for">Style guide</button></div>'
+            '<button class="st-link" id="st-guide" title="Every style, with samples and what it is good for">Browse styles</button></div>'
             '<div class="saved-row"><select id="st-style" title="The look of the picture; you write the subject">'
             '<option value="">None</option></select>'
             '<button id="st-edit" title="Look at this style, or change it" disabled>Edit</button>'
@@ -79,9 +79,10 @@ class Styles:
         self.model = {"running": False, "why": ""}
         self.started = False                     # the models and the styles are known
         self.offered: dict | None = None         # a style of another type, to copy
-        self.on_new = lambda: None               # ui/style_editor.py
+        self.on_new = lambda base: None          # ui/style_editor.py
         self.on_edit = lambda style: None
-        self.on_guide = lambda: None             # ui/style_guide.py
+        self.on_guide = lambda: None             # to the Styles screen
+        self.on_change = lambda: None            # ui/style_guide.py: the styles or the model changed
 
     # --- wiring -----------------------------------------------------------------------
     def mount(self) -> None:
@@ -93,7 +94,7 @@ class Styles:
         by_id("st-simple").addEventListener("click", proxy(lambda e: spawn(self.simple(), "simple prompt")))
         by_id("st-offer").addEventListener("click", proxy(self._on_offer))
         by_id("st-guide").addEventListener("click", proxy(lambda e: self.on_guide()))
-        by_id("st-new").addEventListener("click", proxy(lambda e: spawn(self._new(), "new style")))
+        by_id("st-new").addEventListener("click", proxy(lambda e: spawn(self.new(self.base()), "new style")))
         by_id("st-edit").addEventListener("click", proxy(lambda e: self.on_edit(self.style) if self.style else None))
         by_id("mods-toggle").addEventListener("click", proxy(self._toggle_mods))
         self.sidebar.after = self.follow
@@ -154,15 +155,16 @@ class Styles:
                     self.style = now
                     self.follow()
             self._draw_picker()
+        self.on_change()
         return len(self.mine)
 
-    async def _new(self) -> None:
-        if self.base() not in TYPES:
+    async def new(self, base: str) -> None:
+        if base not in TYPES:
             await message.alert("Pick a model first: a style is made for one type of model.", title="New style")
             return
         if not self.model["running"]:
             await self.check_model()
-        self.on_new()
+        self.on_new(base)
 
     # --- which style --------------------------------------------------------------------
     def base(self) -> str:
@@ -191,6 +193,7 @@ class Styles:
                 + group("Starters", self.starters.values()))
         if html != getattr(self, "_drawn", None):     # it may be open
             sel.innerHTML = self._drawn = html
+            self.on_change()
         sel.value = self.style["id"] if self.style else ""
         by_id("st-edit").disabled = not self.style
         by_id("st-edit").textContent = "View" if self.style and self.style["id"] in self.starters else "Edit"

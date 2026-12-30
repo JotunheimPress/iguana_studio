@@ -1,4 +1,4 @@
-"""The prompt rail: manual prompt, saved prompts, preview, and the modifier dropdowns.
+"""The form beside the results: manual prompt, saved prompts, preview, and the modifier dropdowns.
 
 Built from data (ui/modifiers.py) instead of markup. The page owns the mode; this asks it
 via `get_mode()` so the preview shows what the mode will actually send.
@@ -30,7 +30,8 @@ def _select_html(fid: str, groups) -> str:
     return f'<select id="{fid}" data-pf="1">{"".join(opts)}</select>'
 
 
-def sidebar_html() -> str:
+def form_html(controls: str) -> str:
+    """Everything a mode is told, in cards; `controls` are the modes' own (ui/panels.py)."""
     sections = []
     for title, fields in SECTIONS:
         cells = "".join(
@@ -38,9 +39,10 @@ def sidebar_html() -> str:
             for fid, label, groups in fields)
         sections.append(f'<div class="section-label">{esc(title)}</div><div class="field-grid">{cells}</div>')
     return (
-        '<aside class="sidebar"><div class="sidebar-inner" id="sb">'
+        '<div class="ig-form" id="sb"><h1 class="ig-h1" id="mode-title"></h1><p class="ig-lead" id="mode-lead"></p>'
+        '<div class="ig-sec" id="prompt-card">'
         + picker_html() +
-        '<div class="prompt-sticky">'
+        '<div>'
         '<div class="section-label sb-head"><span id="prompt-label">Prompt</span><button class="btn-clear" id="sb-clear">Clear</button></div>'
         '<div class="saved-row">'
         '<select id="saved-prompts" title="Load a saved prompt"><option value="">Saved prompts…</option></select>'
@@ -48,15 +50,16 @@ def sidebar_html() -> str:
         '<button id="sp-del" title="Delete the selected saved prompt" disabled>✕</button>'
         '</div>'
         '<textarea class="extra-prompt" id="f-extra" data-pf="1" rows="7" placeholder="Describe the '
-        'subject — this is the prompt. The dropdowns below only append modifiers."></textarea>'
+        'subject — this is the prompt. The dropdowns below only add to it."></textarea>'
         '<div id="preview-box"><div class="section-label" style="margin-top:10px">Preview</div>'
         '<div class="prompt-preview" id="prompt-preview">—</div></div>'
         + boxes_html() +
-        '</div>'
+        '</div></div>'
+        + f'<div class="ig-sec">{controls}</div>'
         + loras_html()
-        + '<button class="mods-toggle hidden" id="mods-toggle"></button><div id="mods">'
+        + '<div class="ig-sec" id="mods-card"><button class="mods-toggle hidden" id="mods-toggle"></button><div id="mods">'
         + "".join(sections)
-        + '</div></div></aside>')
+        + '</div></div></div>')
 
 
 class Sidebar:
@@ -131,9 +134,9 @@ class Sidebar:
         f = self.fields()
         text = active_prompt(f, mode)
         el = by_id("prompt-preview")
-        note = not text and mode in SIDEBAR_UNUSED
-        el.textContent = text or SIDEBAR_UNUSED.get(mode) or "—"
-        el.classList.toggle("preview-note", bool(note))
+        el.textContent = text or "—"
+        for card in ("prompt-card", "mods-card"):            # Edit and Animate have a box of their own
+            by_id(card).classList.toggle("hidden", mode in SIDEBAR_UNUSED)
         if save:
             save_state({fid: f[fid] for fid in PROMPT_FIELDS})
         self.after()

@@ -294,6 +294,17 @@ class Panels:
             return "Z-Image"
         return "FLUX" if "flux" in low else "SDXL" if "xl" in low else "SD 1.5"
 
+    def pick_type(self, base: str) -> str:
+        """Pick Generate's first model of this type, as the user would. Its name, or "" when there is none."""
+        sel = by_id("g-checkpoint")
+        name = next((n for n in (str(o.value) for o in sel.options) if n and self.base_of(n) == base), "")
+        if name:
+            sel.value = name
+            save_state({"g-checkpoint": name})
+            self._apply_config(name, "g")
+            self.on_model()
+        return name
+
     def reads_negative(self, ckpt: str) -> bool:
         """FLUX never takes a negative; others say so in their config (Z-Image Turbo, FLUX.2 Dev
         and Klein distilled)."""

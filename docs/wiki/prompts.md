@@ -2,8 +2,8 @@
 
 [Wiki home](README.md) · User guide
 
-The left rail is the prompt. It feeds Generate, Person and Refine; Edit and Animate have their
-own boxes and ignore it (see [The five modes](modes.md)).
+The first card of the form is the prompt, for Generate, Person and Refine. Edit and Animate have
+their own boxes instead (see [The five modes](modes.md)).
 
 ## Prompt first
 
@@ -11,11 +11,9 @@ You write the subject in the **prompt box**. The dropdowns below it only **add**
 wrote, and every one of them is off (`—`) by default, so a fresh session sends exactly what you
 typed. The composed prompt is shown live under the box, so you always see what goes to the model.
 
-The prompt box and the preview stay pinned while the dropdowns scroll underneath.
-
 ## Image styles
 
-In Generate, **Image style** at the top of the rail holds the look of a picture: the kind of photo or medium, the shot
+In Generate, **Image style** at the top of the form holds the look of a picture: the kind of photo or medium, the shot
 (close-up, full body, wide…), angle, lens, depth of field, film, setting, lighting, colors, mood and details, with a
 size and a negative prompt. You type only the **subject**. With **None**, everything works as in the rest of this page.
 
@@ -40,7 +38,9 @@ Good to know:
 
 ### The starters
 
-**Style guide**, next to the Image style heading, shows each one with a sample for every model type and tips for its subject.
+**Styles** in the menu shows every style as a card, for one type of model at a time. Click a card for its own window: for a starter,
+a sample from every model type, what it is good for and a tip for the subject. **Use** picks it, and a model of its type if
+yours is another. New styles are made there too, and **What the AI adds** compares the simple version with the AI's prompt.
 
 | Starter | What it gives | Good for |
 |---|---|---|
@@ -113,7 +113,7 @@ FLUX.2 Klein base). It is hidden for the models that ignore it.
 The row under the Prompt heading saves and reloads prompts:
 
 - **Save** asks for a name. Re-using a name overwrites it, after a confirm.
-- Picking a saved prompt loads it. If the sidebar already holds something different, it asks
+- Picking a saved prompt loads it. If the form already holds something different, it asks
   first.
 - **✕** deletes the selected one.
 

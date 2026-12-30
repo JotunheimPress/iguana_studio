@@ -52,9 +52,9 @@ def _html() -> str:
     groups = "".join(f'<fieldset><legend>{title}</legend><div class="se-grid">{"".join(map(_field, fields))}</div></fieldset>'
                      for title, fields in GROUPS)
     return (
-        '<div class="se-panel" role="dialog" aria-modal="true" aria-labelledby="se-title">'
+        '<div class="ig-modal se-panel" role="dialog" aria-modal="true" aria-labelledby="se-title">'
         '<div class="se-top"><h2 id="se-title"></h2><span class="se-base" id="se-base"></span>'
-        '<button class="iv-btn iv-close" data-se="close" title="Close" aria-label="Close">✕</button></div>'
+        '<button type="button" class="ig-ibtn" data-se="close" title="Close" aria-label="Close"><i class="mdi mdi-close"></i></button></div>'
         # New style
         '<div class="se-body" id="se-new"><label class="se-field"><span>Describe the look, not the subject</span>'
         '<textarea id="se-describe" rows="5" maxlength="2000" placeholder="Grainy 1970s street photo, full body, wide lens, '
@@ -70,16 +70,16 @@ def _html() -> str:
         + _number("width", size) + _number("height", size) + _number("steps", 'min="1" max="150" step="1"')
         + _number("cfg", 'min="0.1" max="100" step="0.1"') +
         '</div><p class="se-note" id="se-made"></p>'
-        '<button class="se-btn" data-se="current" id="se-current">Use the current size and settings</button></fieldset></div>'
+        '<button class="ig-btn" data-se="current" id="se-current">Use the current size and settings</button></fieldset></div>'
         '<div class="se-error" id="se-error" role="alert"></div>'
-        '<div class="se-foot" id="se-new-foot"><button class="se-btn" data-se="blank">Start blank</button><span class="se-gap"></span>'
-        '<button class="se-btn hidden" data-se="stop" id="se-stop">Stop waiting</button>'
-        '<button class="se-btn se-main" data-se="make" id="se-make">Write it with AI</button></div>'
-        '<div class="se-foot" id="se-edit-foot"><button class="se-btn se-danger" data-se="delete" id="se-delete">Delete</button>'
-        '<button class="se-btn" data-se="file">Save as file</button>'
+        '<div class="se-foot" id="se-new-foot"><button class="ig-btn" data-se="blank">Start blank</button><span class="se-gap"></span>'
+        '<button class="ig-btn hidden" data-se="stop" id="se-stop">Stop waiting</button>'
+        '<button class="ig-btn primary" data-se="make" id="se-make">Write it with AI</button></div>'
+        '<div class="se-foot" id="se-edit-foot"><button class="ig-btn danger" data-se="delete" id="se-delete">Delete</button>'
+        '<button class="ig-btn" data-se="file">Save as file</button>'
         '<span class="se-gap"></span><select id="se-to" title="Copy this style to another model type"></select>'
-        '<button class="se-btn" data-se="copy" id="se-copy">Copy</button>'
-        '<button class="se-btn se-main" data-se="save" id="se-save">Save</button></div></div>')
+        '<button class="ig-btn" data-se="copy" id="se-copy">Copy</button>'
+        '<button class="ig-btn primary" data-se="save" id="se-save">Save</button></div></div>')
 
 
 class StyleEditor:
@@ -94,7 +94,7 @@ class StyleEditor:
 
     def mount(self) -> None:
         self.el = js.document.createElement("div")
-        self.el.id, self.el.className, self.el.hidden = "se", "se", True
+        self.el.id, self.el.className, self.el.hidden = "se", "ig-modal-veil", True
         self.el.innerHTML = _html()
         js.document.body.appendChild(self.el)
         self.el.addEventListener("click", proxy(self._on_click))
@@ -119,8 +119,8 @@ class StyleEditor:
         self._error("")
         by_id("se-base").textContent = "for " + self.base
 
-    def open_new(self) -> None:
-        self.style, self.base = None, self.styles.base()
+    def open_new(self, base: str) -> None:
+        self.style, self.base = None, base
         self._open("new")
         by_id("se-title").textContent = "New style"
         by_id("se-describe").value = ""

@@ -2,10 +2,10 @@
 
 [Wiki home](README.md) · User guide
 
-The tabs across the top pick the mode. Each mode has its own controls on the right and
+The menu on the left picks the mode. Each mode has its own form, with the results beside it, and
 remembers its own settings.
 
-| Mode | What it does | Uses the prompt sidebar |
+| Mode | What it does | Uses the prompt form |
 |---|---|---|
 | [Generate](#generate) | Text to image | yes |
 | [Person](#person) | Images of a specific person, from reference photos | yes |
@@ -75,14 +75,14 @@ read as an instruction, so whatever you don't mention stays as it was.
   "make him wear a red baseball cap" works; "a man in a red cap, 8k, detailed" makes it redraw
   the whole picture.
 - **Guidance** (default 2.5): about 1.5 for subtle changes, about 4 for forceful ones.
-- No negative prompt, no denoise, no LoRAs. It ignores the prompt sidebar.
+- No negative prompt, no denoise, no LoRAs. The prompt form isn't used.
 
 ## Animate
 
 Image to video with **WAN 2.2 TI2V 5B**: give it a source image and describe the motion.
 
 - **Describe what happens**, for example "she raises her right hand and touches her shoulder".
-  The sidebar is ignored: its pose would contradict the motion.
+  The prompt form isn't used: its pose would contradict the motion.
 - **Length** (default 81 frames, about 3.4 s at 24 fps) is the biggest factor in whether an
   action finishes. At 49 frames the model often starts a movement and runs out of time. Lengths
   are snapped down to the 4n+1 grid the model needs (5 to 121); the label shows the real length.

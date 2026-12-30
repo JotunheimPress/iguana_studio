@@ -60,7 +60,7 @@ def by_id(element_id: str):
 
 def page_inert(on: bool) -> None:
     """Keep focus and clicks out of the page while a panel is over it."""
-    for part in js.document.querySelectorAll(".topbar, .layout"):
+    for part in js.document.querySelectorAll("#ig-app"):
         part.inert = on
 
 

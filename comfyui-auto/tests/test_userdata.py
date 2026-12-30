@@ -87,7 +87,7 @@ def test_a_job_leaves_the_gallery_folder_alone(root, monkeypatch):
     monkeypatch.setattr(jobs.client, "run_workflow", fake_run)
     monkeypatch.setattr(jobs.text2img, "build", lambda **kw: {})
     job_id = jobs.new_id()
-    jobs._run(job_id, "text2img", {})
+    jobs._run(jobs._keep(job_id, "text2img", {}))
     assert jobs.JOBS[job_id]["status"] == "done", jobs.JOBS[job_id]
     assert held.file(job_id, "out.png")
     assert not (root / "iguana_studio").exists()

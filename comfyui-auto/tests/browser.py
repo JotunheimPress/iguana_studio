@@ -8,7 +8,7 @@ browser's private ones, handed to the page instead of the picker (a picker needs
 tests/folder-check.html is for that). Each check gets a fresh browser profile; they run
 side by side. The page_* checks use the whole page with a stand-in for ComfyUI; they need wapyt
 installed and its browser wheel in appcode/ (or at WAPYT_WHEEL). A prompt with HOLD in it stays
-running until the check lets it go.
+running until the check lets it go; HOLD BAD then fails.
 """
 from __future__ import annotations
 
@@ -83,6 +83,9 @@ class Comfy(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def holds(self, job):
+        return "HOLD" in job["text"] and not any(r in job["text"] for r in self.released)
+
     def do_GET(self):
         path, _, query = self.path.partition("?")
         if path == "/system_stats":
@@ -93,13 +96,15 @@ class Comfy(http.server.BaseHTTPRequestHandler):
             self.reply({"LoraLoader": {"input": {"required": {"lora_name": [[]]}}}})
         elif path.startswith("/history/"):
             job = self.jobs.get(path.rsplit("/", 1)[1])
-            held = job and "HOLD" in job["text"] and not any(r in job["text"] for r in self.released)
-            self.reply({} if not job or held else {job["id"]: {"status": {"status_str": "success"}, "outputs": {
+            held = job and self.holds(job)
+            how = "error" if job and "HOLD BAD" in job["text"] else "success"
+            self.reply({} if not job or held else {job["id"]: {"status": {"status_str": how}, "outputs": {
                 "9": {"images": [{"filename": job["file"], "subfolder": "", "type": "output"}]}}}})
         elif path == "/view":
             self.reply(self.files[urllib.parse.parse_qs(query)["filename"][0]], "application/octet-stream")
         else:
-            self.reply({"queue_running": [], "queue_pending": []})
+            self.reply({"queue_running": [[0, j["id"]] for j in list(self.jobs.values()) if self.holds(j)],
+                        "queue_pending": []})
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -147,10 +152,13 @@ class Server:
             self.port = s.getsockname()[1]
         env = {**os.environ, "PORT": str(self.port), "IGUANA_HOST": "127.0.0.1", "COMFY_HOST": "127.0.0.1",
                "COMFY_PORT": str(self.comfy.server_port), "IGUANA_ALLOWED_HOSTS": "lan.test", "JOTUNHEIM_USER_ROOT": str(self.dir / "root")}
-        self.log = open(self.dir / "log", "w")
-        self.proc = subprocess.Popen([sys.executable, "service.py"], cwd=self.dir / "app", env=env,
-                                     stdout=self.log, stderr=subprocess.STDOUT)
+        self.log, self.env = open(self.dir / "log", "w"), env
         self.url = f"http://localhost:{self.port}"
+        self.start()
+
+    def start(self) -> None:
+        self.proc = subprocess.Popen([sys.executable, "service.py"], cwd=self.dir / "app", env=self.env,
+                                     stdout=self.log, stderr=subprocess.STDOUT)
         for _ in range(100):
             try:
                 urllib.request.urlopen(self.url + "/api/health", timeout=1)
@@ -159,14 +167,21 @@ class Server:
                 time.sleep(0.1)
         raise RuntimeError((self.dir / "log").read_text()[-2000:])
 
+    def stop(self) -> None:
+        self.proc.terminate()
+        try:
+            self.proc.wait(5)
+        except subprocess.TimeoutExpired:                # a page still listens to a stream
+            self.proc.kill()
+            self.proc.wait(5)
+
     def held(self) -> list[str]:
         d = self.dir / "app" / "data" / "held"
         return sorted(p.name for p in d.iterdir()) if d.is_dir() else []
 
     def close(self) -> None:
         self.comfy.shutdown()
-        self.proc.terminate()
-        self.proc.wait(10)
+        self.stop()
         self.log.close()
         shutil.rmtree(self.dir, ignore_errors=True)
 
@@ -185,11 +200,17 @@ async def tab(ctx, url: str, before: str = ""):
 CHECKS = {}
 
 
-def check(both: bool = False):
-    """page_* checks get no blank page: they open the real one themselves."""
+OWN = set()
+
+
+def check(both: bool = False, own: bool = False):
+    """page_* checks get no blank page: they open the real one themselves. `own`: a server to itself,
+    since the others' jobs take turns with this check's."""
     def add(fn):
         for place in (("browser", "folder") if both else ("browser",)):
             CHECKS[f"{fn.__name__}[{place}]" if both else fn.__name__] = (fn, place)
+        if own:
+            OWN.add(fn)
         return fn
     return add
 
@@ -533,11 +554,11 @@ async def page_keeps_what_it_makes(ctx, url, server, place):
 @check()
 async def page_gets_a_job_its_tab_left(ctx, url, server, place):
     pg = await page(ctx, url)
-    await generate(pg, "HOLD left-behind", "#job-cancel:not([hidden])")
+    await generate(pg, "HOLD left-behind", ".job-cancel:not([hidden])")
     job, = await pending(pg)
     await pg.close(run_before_unload=False)
     pg = await page(ctx, url)
-    await pg.wait_for_selector("#job-cancel:not([hidden])", timeout=20_000)        # followed again
+    await pg.wait_for_selector(".job-cancel:not([hidden])", timeout=20_000)        # followed again
     await pg.goto("about:blank")
     Comfy.released.add("left-behind")
     for _ in range(100):
@@ -691,10 +712,123 @@ async def page_fetches_a_cut_off_file_again(ctx, url, server, place):
     same((len(tries), await pg.evaluate("document.querySelector('.output-img').naturalWidth")), (2, 320), "tries, picture")
 
 
+async def rows(pg) -> list[str]:
+    return await pg.evaluate("[...document.querySelectorAll('.job-row')].map(r => r.querySelector('.job-what').textContent"
+                             " + ' | ' + r.querySelector('.job-text').textContent)")
+
+
+async def listed(pg, *want: str, seconds: float = 20) -> None:
+    """Waits until the list is these jobs: 'the prompt | the start of what is said of it'."""
+    end = time.time() + seconds
+    while time.time() < end:
+        got = await rows(pg)
+        if len(got) == len(want) and all(g.startswith("Generate " + w) for g, w in zip(got, want)):
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"the list is {got}, wanted {want}")
+
+
+async def queue(pg, prompt: str, steps: int = 20) -> None:
+    await pg.fill("#g-steps", str(steps))
+    await pg.fill("#f-extra", prompt)
+    await pg.click("#top-gen-btn")                                                 # waits until it is enabled
+    await pg.wait_for_function("p => [...document.querySelectorAll('.job-row')].some(r => r.dataset.job && r.textContent.includes(p))", arg=prompt)
+
+
+@check(own=True)
+async def page_queues_jobs(ctx, url, server, place):
+    pg = await page(ctx, url)
+    for n in (1, 2, 3):
+        await queue(pg, f"HOLD q{n} a lighthouse on a cliff in a storm, seen from a small boat", 10 + n)
+    q = "HOLD q{} a lighthouse on a cliff in a storm, seen from a small boat | {}".format
+    await listed(pg, q(1, ""), q(2, "Waiting · next"), q(3, "Waiting · 2 jobs ahead"))
+    same((await rows(pg))[0].endswith("Waiting"), False, "the first one runs")
+    same(await pg.is_disabled("#free-btn"), True, "Free memory while jobs wait")
+    if out := os.environ.get("SHOTS"):
+        await pg.screenshot(path=f"{out}/queue.png")
+        await pg.set_viewport_size({"width": 768, "height": 900})
+        await pg.locator("#job-list").scroll_into_view_if_needed()
+        await pg.screenshot(path=f"{out}/queue-narrow.png")
+        same(await pg.evaluate("(l => l.scrollWidth <= l.clientWidth)(document.getElementById('job-list'))"), True, "fits a narrow page")
+        await pg.set_viewport_size({"width": 1280, "height": 720})
+    await pg.click(".job-row:nth-child(2) .job-cancel")
+    await listed(pg, q(1, ""), q(3, "Waiting · next"))
+    await pg.wait_for_selector(".cancelled-card")
+    same((await pg.text_content(".cancelled-card")).startswith("Cancelled: “HOLD q2"), True, "which one was cancelled")
+    Comfy.released.update(("q1", "q3"))
+    await saved(pg, 2)
+    await listed(pg)
+    same(await pg.evaluate("(async () => Promise.all((await S.items()).map(async i => (await S.meta(i.name)).settings.steps)))()"),
+         [13, 11], "each with its own settings, newest first")
+    same(await pg.locator(".output-card").count(), 2, "results on the page")
+    same(await pg.is_enabled("#free-btn"), True, "Free memory afterwards")
+    same(any("q2" in j["text"] for j in Comfy.jobs.values()), False, "the cancelled one reached ComfyUI")
+    same(list((server.dir / "app/data/queue").iterdir()), [], "left on the server")
+
+
+@check(own=True)
+async def page_shows_the_queue_in_every_tab(ctx, url, server, place):
+    pg = await page(ctx, url)
+    for n in (1, 2, 3):
+        await queue(pg, f"HOLD t{n}")
+    two = await page(ctx, url)
+    await listed(two, "HOLD t1 | ", "HOLD t2 | Waiting · next", "HOLD t3 | Waiting · 2 jobs ahead")
+    await two.click(".job-row:nth-child(2) .job-cancel")
+    await listed(two, "HOLD t1 | ", "HOLD t3 | Waiting · next")
+    await listed(pg, "HOLD t1 | ", "HOLD t3 | Waiting · next")
+    await pg.reload()                                                              # in the middle of it
+    await loaded(pg)
+    await listed(pg, "HOLD t1 | ", "HOLD t3 | Waiting · next")
+    Comfy.released.update(("t1", "t3"))
+    await saved(two, 2)
+    await listed(pg)
+    await listed(two)
+    same(await pg.locator(".output-card").count() + await two.locator(".output-card").count(), 2, "shown once each")
+    same(server.held(), [], "still held")
+
+
+@check(own=True)
+async def page_deals_with_each_job_once(ctx, url, server, place):
+    """The next jobs end while the first one's file takes longer than a job may go untouched."""
+    pg = await page(ctx, url)
+    slow = []
+
+    async def held(route):
+        if not slow:
+            slow.append(route.request.url)
+            await asyncio.sleep(24)                                                # QUIET is 15 s, tend() runs every 10
+        await route.continue_()
+    await ctx.route("**/held/**", held)
+    for n in (1, 2, 3):
+        await queue(pg, f"HOLD {'BAD' if n == 2 else 'ok'} s{n}")
+    two = await page(ctx, url)
+    Comfy.released.update(("s1", "s2", "s3"))
+    await until(pg, "async () => (await iguanaStore.items()).length === 2", seconds=40)
+    await saved(pg, 2)
+    same([await p.locator(".error-card").count() for p in (pg, two)], [1, 0], "errors shown")
+    same([await p.locator(".output-card").count() for p in (pg, two)], [2, 0], "results shown")
+
+
+@check(own=True)
+async def page_keeps_its_queue_through_a_restart(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await queue(pg, "HOLD r1")
+    await listed(pg, "HOLD r1 | ")
+    await queue(pg, "r2")
+    await listed(pg, "HOLD r1 | ", "r2 | Waiting · next")
+    await asyncio.to_thread(server.stop)
+    await pg.wait_for_selector(".lost-card")
+    server.start()
+    await pg.wait_for_selector(".output-card", timeout=30_000)
+    await saved(pg, 1)
+    same("Iguana restarted while this job was running" in await pg.text_content(".error-card:not(.lost-card)"), True, "the one that ran")
+    same(await pg.locator(".lost-card").count(), 0, "the lost connection is still shown")
+
+
 @check()
 async def page_two_tabs_make_one(ctx, url, server, place):
     pg, two = await page(ctx, url), await page(ctx, url)
-    await generate(pg, "HOLD two-tabs", "#job-cancel:not([hidden])")
+    await generate(pg, "HOLD two-tabs", ".job-cancel:not([hidden])")
     await two.wait_for_timeout(500)
     same(await two.is_enabled("#top-gen-btn"), True, "the other tab is free")
     await two.reload()                                                             # and leaves it alone
@@ -773,7 +907,8 @@ async def page_keeps_saved_prompts(ctx, url, server, place):
     await save("a harbour", "sea \"view\" <b>")
     await pg.wait_for_function("document.getElementById('saved-prompts').options.length === 3")
     await pg.reload()
-    await loaded(pg)
+    await loaded(pg)                                                               # they load after the gallery
+    await pg.wait_for_function("document.getElementById('saved-prompts').options.length === 3")
     same(await pg.evaluate(listed), ["sea \"view\" <b>", "a castle"], "after a reload, last saved first")
     await pg.select_option("#saved-prompts", "a castle")                           # over another prompt: asks
     await pg.click(".wapyt-msg-btn-primary")
@@ -1022,11 +1157,12 @@ async def main(wanted: list[str]) -> int:
             async def run(name, fn, place):
                 async with at_once:
                     ctx, errors = await b.new_context(), []
+                    mine = await asyncio.to_thread(Server) if fn in OWN else server
                     ctx.on("weberror", lambda e: errors.append(str(e.error)))
                     try:
                         async with asyncio.timeout(60):
                             if name.startswith("page_"):
-                                await fn(ctx, server.url, server, place)
+                                await fn(ctx, mine.url, mine, place)
                                 same(errors, [], "page errors")
                                 print(f"  ok    {name}")
                                 return
@@ -1042,6 +1178,8 @@ async def main(wanted: list[str]) -> int:
                         print(f"  FAIL  {name}: {type(e).__name__}: {str(e)[:900]}")
                     finally:
                         await ctx.close()
+                        if mine is not server:
+                            await asyncio.to_thread(mine.close)
 
             if not server.has_page:
                 failed.append("page_*")

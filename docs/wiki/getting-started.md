@@ -57,7 +57,7 @@ What you make is kept on the computer your browser runs on, not on the server:
 | Images, videos, their settings, saved prompts | `Pictures/Iguana Studio` if you choose a folder, otherwise the browser's storage |
 | Your current settings | the browser's local storage |
 | A finished result your browser hasn't saved yet | on the server, `comfyui-auto/data/held/`, 24 hours at most |
-| Uploaded source images | on the server, `comfyui-auto/temp/`, deleted when the job ends |
+| Jobs that wait or run, with their prompt and source images | on the server, `comfyui-auto/data/queue/`, deleted when the job ends |
 
 [Where your images are](gallery.md#where-your-images-are) explains the folder, which browsers can use one, and
 backups.
@@ -94,6 +94,7 @@ starting. A new LAN address needs a restart. If your network isn't trusted, bloc
 | `COMFY_PORT` | `8188` | ComfyUI's port |
 | `PORT` | `7862` | The port the app listens on |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Extra host names it answers to |
+| `IGUANA_QUEUE_LIMIT` | `10` | How many unfinished jobs one person can have; `0` for no limit |
 | `COMFYUI_STATE` | `ComfyUI/` in the AI Ecosystem folder | ComfyUI's folder, for deleting its copies of videos |
 | `IGUANA_STREAM_BUDGET` | `240` | Seconds a progress stream runs before handing over to a new one |
 

@@ -4,6 +4,7 @@
 """
 import json
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -110,7 +111,7 @@ def test_a_finished_job_carries_its_settings(monkeypatch, gallery):
     monkeypatch.setattr(client, "run_workflow", run)
     monkeypatch.setattr(jobs.text2img, "build", lambda **kw: {})
     job_id = jobs.new_id()
-    jobs._run(job_id, "text2img", {}, record=meta.record("text2img", FIELDS, UI))
+    jobs._run(jobs._keep(job_id, "text2img", {}, record=meta.record("text2img", FIELDS, UI)))
     v = jobs.view(job_id)
     assert v["status"] == "done" and v["meta"]["settings"]["seed"] == 42
     assert v["meta"]["ui"]["mode"] == "generate"
@@ -122,10 +123,10 @@ def test_generate_saves_the_seed_it_picked(monkeypatch, gallery):
     from bff.studio import Studio
 
     started = {}
-    monkeypatch.setattr(jobs, "start", lambda job_id, task, params, single, many, record=None, by="":
+    monkeypatch.setattr(jobs, "start", lambda job_id, task, params, images, record=None, **kw:
                         started.update(params=params, record=record))
     r = Studio().generate("text2img", {"prompt": "a cube", "checkpoint": "x.safetensors",
-                                       "seed": "-1", "steps": "4"}, [], UI)
+                                       "seed": "-1", "steps": "4"}, [], UI, str(uuid.uuid4()))
     assert r["ok"], r
     seed = started["record"]["settings"]["seed"]
     assert seed >= 0 and started["params"]["seed"] == seed

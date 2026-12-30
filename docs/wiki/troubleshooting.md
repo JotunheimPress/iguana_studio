@@ -37,10 +37,18 @@ bar) and press Cancel again.
 ComfyUI checks for a cancel between steps, so a job in the middle of loading a model or
 decoding a long video can take a little longer to stop.
 
-## Jobs disappeared after a restart
+## A job says "Waiting"
 
-Jobs are kept in memory only, so restarting the container loses the running ones. A finished job is still
-collected by the browser that started it, and what is in your gallery is on your own computer.
+The server makes one thing at a time. "Waiting · 3 jobs ahead" counts everyone's jobs that run before yours. People take
+turns, one job each, so the number can go up when someone new adds a job. "Waiting for ComfyUI" means ComfyUI is
+not running: the jobs start by themselves once it is.
+
+One person can have 10 unfinished jobs. Whoever runs the server can change that with `IGUANA_QUEUE_LIMIT`.
+
+## Iguana Studio restarted while I had jobs
+
+Waiting jobs go on by themselves. The one that was running ends with a message, and has to be generated again. A
+finished job is still collected by the browser that started it, and what is in your gallery is on your own computer.
 
 ## The browser refuses my Pictures folder
 

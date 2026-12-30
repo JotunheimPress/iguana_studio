@@ -157,7 +157,7 @@ def test_the_page_job_uses_both(tmp_path, monkeypatch):
     monkeypatch.setattr(client, "run_workflow", run_workflow)
     ids = [jobs.new_id(), jobs.new_id()]
     for job_id in ids:                                            # the same settings twice
-        jobs._run(job_id, "video", {"prompt": "p", "seed": 1})
+        jobs._run(jobs._keep(job_id, "video", {"prompt": "p", "seed": 1}))
         assert jobs.JOBS[job_id]["status"] == "done", jobs.JOBS[job_id]["message"]
     assert list(folder.iterdir()) == []
     assert sent[0] != sent[1]                                     # so ComfyUI saves again, not from its cache

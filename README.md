@@ -27,6 +27,9 @@ is [`docs/wiki/`](docs/wiki/README.md).
 
 Any result can be sent straight into Refine, Edit or Animate.
 
+**Keep pressing Generate.** Each press adds a job to a list, where you can cancel any of them. The server runs one
+at a time, and people sharing it take turns, so nobody waits for all of someone else's ten.
+
 The sidebar is prompt-first: you write the subject, and the dropdowns (art style, setting,
 lighting, camera, clothing, pose, focus, expression, eye colour) only *add* to it. All are off by
 default, so a fresh session generates exactly what you typed, and the composed prompt is shown
@@ -34,7 +37,8 @@ live. Prompts can be saved and reused.
 
 **What you make stays on your own computer.** Images, videos, their settings and your saved prompts
 are kept where your browser runs: in `Pictures/Iguana Studio`, a folder you choose in Chrome, Edge or
-Brave, or in the browser's own storage. The server only makes them.
+Brave, or in the browser's own storage. The server only makes them; a job's prompt and
+source photos are on it until the job ends.
 
 ## Requirements
 
@@ -100,6 +104,7 @@ reaching it through your browser. `run-podman.sh` works those out at start, and
 | `COMFY_PORT` | `8188` | ComfyUI's port |
 | `PORT` | `7862` | The port the GUI listens on |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Extra host names the GUI answers to |
+| `IGUANA_QUEUE_LIMIT` | `10` | How many unfinished jobs one person can have. `0`: no limit |
 | `JOTUNHEIM_USER_ROOT` | `~/jotunheimPress` | Where the command line saves, and where the old server gallery is: `iguana_studio/gallery/` in it |
 | `COMFYUI_STATE` | `../../ComfyUI` | ComfyUI's folder. Its `output/iguana` is mounted so that ComfyUI's copy of a video can be deleted |
 
@@ -126,8 +131,8 @@ prompt composer, per-workflow tests and a Playwright smoke test of every mode).
 - **VRAM is shared.** Flux Kontext, PuLID and WAN each want most of a 12 GB card. Stop the text
   model first (`stack down koboldcpp`) if a job runs out of memory. The top bar shows the
   card's free memory, and **Free memory** unloads ComfyUI's models.
-- **Jobs live in memory.** Restarting the container loses running jobs. Finished ones are still
-  collected by the browser that started them.
+- **A restart ends the running job.** Jobs that wait in the queue go on afterwards; the one that was running
+  has to be generated again.
 - **Pony Diffusion V6 XL ignores plain style words.** Type `score_9, score_8_up`-style tags into
   the prompt instead.
 

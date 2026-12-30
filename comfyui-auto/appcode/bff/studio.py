@@ -3,12 +3,12 @@
 pytincture re-executes this module on every call, so it holds nothing: jobs live in
 `services.jobs` (a plain module), and everything is imported inside methods.
 
-`follow()` is the progress stream. pytincture caps a stream at BFF_STREAM_MAX_SECONDS (300)
+`watch()` is the progress stream. pytincture caps a stream at BFF_STREAM_MAX_SECONDS (300)
 and BFF_STREAM_IDLE_TIMEOUT_SECONDS (30), and an Animate job runs up to 30 min with silent
-model loads. So the stream (a) sends the job's state whenever it changes and a heartbeat at
+model loads. So the stream (a) sends the jobs' state whenever it changes and a heartbeat at
 least every HEARTBEAT seconds, and (b) ends itself after a budget with `{"type": "continue"}`;
-the page then calls follow() again. The job doesn't care: the stream is only a view of it.
-That also means a page reload can pick a running job back up by id.
+the page then calls watch() again. The jobs don't care: the stream is only a view of them.
+That also means a page reload can pick them back up.
 """
 from __future__ import annotations
 
@@ -17,6 +17,15 @@ import os
 from pytincture.dataclass import backend_for_frontend, bff_stream
 
 TASKS = ("text2img", "img2img", "pulid", "kontext", "img2vid", "video")
+
+
+def _is_uuid(text) -> bool:
+    import uuid
+
+    try:
+        return str(uuid.UUID(text)) == text
+    except (ValueError, AttributeError, TypeError):
+        return False
 
 
 @backend_for_frontend
@@ -53,14 +62,14 @@ class Studio:
         return {"ok": True, "running": running, "vram": None, "slow": running}
 
     def free_memory(self) -> dict:
-        """Unload ComfyUI's models from the GPU. Refused while ComfyUI is working."""
+        """Unload ComfyUI's models from the GPU. Refused while ComfyUI is working, or about to."""
         import time
 
         import client
-        from services import vram
+        from services import jobs, vram
 
         try:
-            if client.queue_busy():
+            if jobs.unfinished() or client.queue_busy():
                 return {"ok": False, "error": vram.BUSY}
             client.free_memory()
         except Exception as e:                              # noqa: BLE001
@@ -77,14 +86,18 @@ class Studio:
         return {"ok": True, "vram": figures}
 
     def generate(self, task: str, fields: dict, upload_ids: list | None = None,
-                 ui: dict | None = None) -> dict:
-        """Start a job. `upload_ids` come from POST /upload — never paths. `ui` is the
-        page's own control values, saved with the outputs for "Reuse settings"."""
+                 ui: dict | None = None, browser: str = "") -> dict:
+        """Add a job to the queue. `upload_ids` come from POST /upload — never paths. `ui` is the
+        page's own control values, saved with the outputs for "Reuse settings". `browser` is
+        the page's random id, which `watch()` finds its jobs by; it is as secret as a job id."""
         import service
         from services import jobs, meta, who
+        from workflows import pulid
 
         if task not in TASKS:
             return {"ok": False, "error": f"unknown task: {task!r}"}
+        if not _is_uuid(browser):                           # a page from before the queue
+            return {"ok": False, "error": "Iguana was updated: reload the page."}
         paths = []
         for uid in upload_ids or []:
             p = service.upload_path(str(uid))
@@ -95,6 +108,8 @@ class Studio:
             return {"ok": False, "error": "this mode needs one source image"}
         if task == "pulid" and not paths:
             return {"ok": False, "error": "add at least one reference photo"}
+        if task == "pulid" and len(paths) > pulid.MAX_REFS:     # now, not when its turn comes
+            return {"ok": False, "error": f"At most {pulid.MAX_REFS} reference photos."}
         f = {"prompt": "", "negative": "", "checkpoint": "", "width": 1024, "height": 1024,
              "steps": 25, "cfg": 7.0, "seed": -1, "denoise": 0.75, "length": 81, "fps": 24,
              "shift": 8.0, "weight": 1.0, "start_at": 0.0, "end_at": 1.0, "loras": []}
@@ -119,15 +134,27 @@ class Studio:
         if params.get("checkpoint"):
             f["checkpoint"] = params["checkpoint"]          # Person's default, when none was sent
         job_id = jobs.new_id()
-        single = paths[0] if task != "pulid" and paths else None
-        jobs.start(job_id, task, params, single, paths if task == "pulid" else None,
-                   record=meta.record(task, f, ui), by=who.name())
+        try:
+            jobs.start(job_id, task, params, paths if task not in ("text2img", "video") else [],
+                       record=meta.record(task, f, ui), by=who.name(), person=who.person(browser), browser=browser)
+        except jobs.QueueFull:
+            n = f"{jobs.LIMIT} job{'' if jobs.LIMIT == 1 else 's'}"
+            return {"ok": False, "error": f"You have {n} in the queue already. "
+                                          "Wait for one to finish, or cancel one."}
+        except OSError as exc:
+            return {"ok": False, "error": f"The server could not queue this job: {exc.strerror or exc}."}
         return {"ok": True, "job_id": job_id}
 
     def job(self, job_id: str) -> dict:
         from services import jobs
 
         return {"ok": True, **jobs.view(job_id or "")}
+
+    def queue(self, browser: str) -> dict:
+        """watch()'s jobs, once: for a tab that only shows them."""
+        from services import jobs
+
+        return {"ok": True, "jobs": jobs.for_browser(browser if _is_uuid(browser) else "")}
 
     def cancel(self, job_id: str) -> dict:
         """Stop a job that is waiting or running; it ends with status `cancelled`."""
@@ -142,7 +169,10 @@ class Studio:
         return jobs.collected(str(job_id or ""))
 
     @bff_stream()
-    async def follow(self, job_id: str):
+    async def watch(self, browser: str):
+        """All of one browser's jobs, whenever anything about them changes, until none is left to
+        finish (`idle`). A page needs one of these however many jobs it has: a browser opens
+        only six connections to a server."""
         import asyncio
         import json
         import time
@@ -154,13 +184,13 @@ class Studio:
         t0 = last_sent = time.monotonic()
         last = None
         while True:
-            state = jobs.view(job_id or "")
+            now, state = time.monotonic(), jobs.for_browser(browser if _is_uuid(browser) else "")
             key = json.dumps(state, sort_keys=True, default=str)
-            now = time.monotonic()
             if key != last or now - last_sent >= heartbeat:
-                yield {"type": "state", **state}
+                yield {"type": "state", "jobs": state}
                 last, last_sent = key, now
-            if state.get("status") in ("done", "error", "cancelled", "not_found"):
+            if all(j["status"] in jobs.FINISHED for j in state):
+                yield {"type": "idle"}
                 return
             if now - t0 >= budget:
                 yield {"type": "continue"}

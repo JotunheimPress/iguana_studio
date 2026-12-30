@@ -1,4 +1,4 @@
-"""Shared by every test: no test touches the real data/held/ folder."""
+"""Shared by every test: no test touches the real data/held/ or data/queue/ folder."""
 import sys
 from pathlib import Path
 
@@ -23,3 +23,42 @@ def _job_log(tmp_path, monkeypatch):
     from services import joblog
 
     monkeypatch.setattr(joblog, "PATH", tmp_path / "log" / "jobs.log")
+
+
+@pytest.fixture(autouse=True)
+def _waiting_root(tmp_path, monkeypatch):
+    from services import waiting
+
+    monkeypatch.setattr(waiting, "ROOT", tmp_path / "queue")
+
+
+@pytest.fixture(autouse=True)
+def _empty_line():
+    from services import jobs
+
+    yield
+    with jobs.LINE.lock:
+        jobs.LINE.waiting.clear()
+        jobs.LINE.last_started.clear()
+        jobs.LINE.comfy_down = False
+    jobs.JOBS.clear()
+
+
+@pytest.fixture
+def worker():
+    """The queue's worker, one thread for all tests. Call it to wait until nothing runs or waits:
+    a test that uses this must do so before its stand-ins for ComfyUI go."""
+    import threading
+    import time
+
+    from services import jobs
+
+    if not any(t.name == "jobs" for t in threading.enumerate()):
+        threading.Thread(target=jobs._work, name="jobs", daemon=True).start()
+
+    def idle():
+        deadline = time.time() + 10
+        while jobs.unfinished():
+            assert time.time() < deadline, "the queue did not empty"
+            time.sleep(0.01)
+    return idle

@@ -175,8 +175,20 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; }
 .output-placeholder { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center;
   justify-content: center; color: var(--muted); gap: 10px; font-size: 13px; }
 .output-placeholder .big { font-size: 48px; }
-.job-status { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 0; color: var(--muted); font-size: 13px; }
-.job-bar { flex: 1; min-width: 80px; max-width: 320px; height: 4px; background: var(--surface2); border-radius: 2px; overflow: clip; }
+.job-list { container-type: inline-size; width: 100%; border: 1px solid var(--border); border-radius: var(--radius); }
+.job-list[hidden] { display: none; }
+.job-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; color: var(--muted); font-size: 13px; }
+.job-row + .job-row { border-top: 1px solid var(--border); }
+.job-row.waiting .spinner { visibility: hidden; }
+.job-what { flex: 1 1 0; min-width: 0; overflow: clip; text-overflow: ellipsis; white-space: nowrap; }
+.job-what b { color: var(--text); font-weight: 600; margin-right: 4px; }
+.job-text { font-variant-numeric: tabular-nums; }
+@container (max-width: 520px) {               /* the text and Cancel go under the prompt */
+  .job-row { flex-wrap: wrap; row-gap: 4px; }
+  .job-what { flex-basis: calc(100% - 30px); }
+  .job-text { flex: 1; margin-left: 30px; }
+}
+.job-bar { flex: 0 1 200px; min-width: 60px; height: 4px; background: var(--surface2); border-radius: 2px; overflow: clip; }
 .job-bar[hidden] { display: none; }
 .job-cancel { padding: 4px 12px; background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; cursor: pointer; }
 .job-cancel:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }

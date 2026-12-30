@@ -59,6 +59,16 @@ def test_mounts_the_root_and_passes_the_variable(env):
     assert not (app / "outputs").exists()
 
 
+def test_passes_the_queue_limit_when_set(env):
+    app, _root, e, log = env
+    e.pop("IGUANA_QUEUE_LIMIT", None)
+    assert run(app, e).returncode == 0
+    assert "IGUANA_QUEUE_LIMIT" not in log.read_text()
+    assert run(app, {**e, "IGUANA_QUEUE_LIMIT": "3"}).returncode == 0
+    args = log.read_text().splitlines()
+    assert args[args.index("IGUANA_QUEUE_LIMIT=3") - 1] == "-e"
+
+
 def test_mounts_only_comfyuis_iguana_folder(env, tmp_path):
     app, _root, e, log = env
     assert run(app, e).returncode == 0                  # no ComfyUI here: no mount, and it still starts

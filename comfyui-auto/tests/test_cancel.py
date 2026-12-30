@@ -27,6 +27,7 @@ class FakeComfy:
         self.cancelled = []                   # prompt ids ComfyUI was told to stop
         self.cancel_error = None
         self.out = tmp_path / "out.png"
+        monkeypatch.setattr(client, "is_running", lambda: True)
         monkeypatch.setattr(client, "run_workflow", self.run_workflow)
         monkeypatch.setattr(client, "cancel", self.cancel)
         monkeypatch.setattr(jobs.text2img, "build", lambda **kw: {"1": {"class_type": "KSampler"}})
@@ -52,13 +53,19 @@ class FakeComfy:
 
 
 @pytest.fixture
-def comfy(monkeypatch, tmp_path):
-    return FakeComfy(monkeypatch, tmp_path)
+def comfy(monkeypatch, tmp_path, worker):
+    fake = FakeComfy(monkeypatch, tmp_path)
+    yield fake
+    fake.queue.set()
+    fake.finish.set()
+    worker()
 
 
 def start():
+    """A job the worker has taken."""
     job_id = jobs.new_id()
     jobs.start(job_id, "text2img", {})
+    wait_for(lambda: status(job_id) != "pending", "its turn")
     return job_id
 
 

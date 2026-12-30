@@ -65,6 +65,7 @@ The old `venv/` (Python 3.12) only ran the classic page and can be deleted.
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Host names the GUI answers to besides loopback; anything else gets 400. This blocks DNS rebinding (a web page pointing its own name at this machine to drive the GUI from the user's browser). `run-podman.sh` sets it to `<host>`, `<host>.local`, `iguana` and the machine's IPv4 addresses, plus any names you export in `IGUANA_ALLOWED_HOSTS`. A new LAN address needs a re-run. No wildcards. |
 | `JOTUNHEIM_USER_ROOT` | `/root/jotunheimPress` (the mount); `~/jotunheimPress` on the host | The user data root; the old gallery, and what `run.py` saves, is `<root>/iguana_studio/gallery/`. Unset in a container: `outputs/`, as before |
 | `IGUANA_STALL_SECONDS` | `600` | How long a running job may go without a step or a new phase before it is stopped (see [Jobs that hang](#jobs-that-hang)). `0` turns it off. |
+| `IGUANA_QUEUE_LIMIT` | `10` | Unfinished jobs one person can have. `0` turns it off. |
 | `IGUANA_STREAM_BUDGET` | `240` | Seconds a progress stream runs before it hands over to a fresh one (pytincture caps streams at 300 s). |
 
 The startup banner derives its printed URL from the same `PORT` value it binds, so the two can't
@@ -76,8 +77,9 @@ comfyui-auto/
 ├── service.py           # THE server: pytincture app + plain routes (/upload, /api/health)
 ├── server.py            # server-side functions the BFFs call + GET /outputs/{f}, /debug/*
 ├── services/
-│   ├── jobs.py          # job table, threads, params_for(), progress view/ETA (was in server.py)
+│   ├── jobs.py          # job table, the line and its one worker, params_for(), progress view/ETA (was in server.py)
 │   ├── models.py        # per-checkpoint recommended steps/CFG/size (was the page's CKPT_CONFIGS)
+│   ├── waiting.py       # whose turn it is; waiting jobs on disk (data/queue/<job id>/)
 │   ├── held.py          # finished outputs until their browser has them (data/held/<job id>/)
 │   ├── joblog.py        # data/jobs.log: what ran, who asked, how it ended
 │   ├── who.py           # the name a sign-in proxy puts on a request
@@ -90,7 +92,7 @@ comfyui-auto/
 │   ├── bff/             #   studio.py (models, jobs, progress stream) · legacy.py (the old gallery, read only)
 │   ├── static/          #   served at /istatic: iguana.css, store-folder.js, store.js, zip.js
 │   └── wapyt-*.whl      #   the BROWSER's wapyt (git-ignored; dev_wheel.sh / the Containerfile)
-├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · test_cancel.py · test_meta.py · test_vram.py · test_held.py · test_leftovers.py · browser.py (storage and page, stand-in ComfyUI) · smoke.py (Playwright)
+├── tests/               # test_prompt.py + prompt_golden.json · test_zimage.py · test_flux2.py · test_pulid.py · test_cancel.py · test_waiting.py · test_queue.py · test_meta.py · test_vram.py · test_held.py · test_leftovers.py · browser.py (storage and page, stand-in ComfyUI) · smoke.py (Playwright)
 ├── run.py               # CLI alternative (text2img / img2img / video only)
 ├── client.py            # ComfyUI API client: queue, poll /history, download /view
 ├── workflows/
@@ -106,8 +108,8 @@ comfyui-auto/
 │   └── video.py         # WAN 2.2 image→video + text→video
 ├── userdata.py          # where run.py saves, and the old gallery: <root>/iguana_studio/gallery
 ├── outputs/             # the gallery only in a container with no JOTUNHEIM_USER_ROOT; run-podman.sh moves an old one
-├── data/                # held/ and the old saved-prompts.json (volume-mounted, gitignored)
-├── temp/                # uploads (up-<hex>.png), deleted after each job / swept after 1 h
+├── data/                # queue/, held/ and the old saved-prompts.json (volume-mounted, gitignored)
+├── temp/                # uploads (up-<hex>.png), moved to data/queue/ with their job / swept after 1 h
 ├── Containerfile        # python:3.13-slim amd64 + wapyt wheel stages, HEALTHCHECK /api/health
 └── run-podman.sh        # build (amd64) + run on ai-net, published on all interfaces
 ```
@@ -120,15 +122,35 @@ fails with it. Two limits end that, and both now cancel the job in ComfyUI (`job
 - **No progress for `IGUANA_STALL_SECONDS`** (10 min) since ComfyUI's last message about the job
   (`client.Stalled`). The clock starts when ComfyUI starts the job, so waiting in its queue doesn't
   count. Only the websocket can tell: a job followed by polling has just the limit below.
-- **The whole job's time**: 30 min for a video, 10 min for the rest, waiting included.
+- **The whole job's time**: 30 min for a video, 10 min for the rest, from when ComfyUI starts it. Time behind other
+  apps' jobs doesn't count (until 2026-12-30 it did, and a job could be stopped without having run).
+
+A job ComfyUI no longer has (it restarted) ends after three looks that find nothing (`client.Lost`).
+A ComfyUI that accepts connections and answers nothing for 10 minutes ends a job that waits there too
+(`client.SILENT_SECONDS`): one worker serves everyone, so no request may lack a timeout.
 
 An app that lost the card while the job hung may still need a restart of its own.
 
-**The job log** (`services/joblog.py`): a line when a job starts and one when it ends, in
+**The job log** (`services/joblog.py`): a line when a job is added, when it starts (with `waited`, in seconds) and when it ends, in
 `data/jobs.log` (1 MB, one older file kept) and `podman logs iguana`: time, task, size, frames, steps,
 how it ended, and `by`. Never the prompt or file names, and the page is never shown it. `by` is the
 `Remote-User` header a sign-in proxy adds (`services/who.py`), empty for a request straight from the
 network. It is a note, not a check: whoever reaches the port directly can send any name.
+
+## The job queue
+
+Since 2026-12-30 (`JOB_QUEUE_PLAN.md`, with every decision).
+
+- **One worker** (`jobs._work`) gives ComfyUI one job at a time; started only by `service.py`'s `__main__`, like the
+  sweeper. `jobs.LINE` holds the line and its lock. While ComfyUI is down it waits.
+- **Turns**: `waiting.order()` is a pure function, used both to pick the next job and for a job's `ahead`. A person is
+  `who.person(browser)`: the sign-in name, or the browser's random id.
+- **On disk**: `data/queue/<job id>/` from the moment a job is added until it ends, mode 0700, since it holds the prompt and photos.
+  `job.json` says `running` before ComfyUI hears of the job, so a restart never runs the same one twice (`jobs._recover`).
+- **The page** has one `Studio.watch(browser)` stream for all its jobs. A job is saved by the tab that added it (`JobView.mine`);
+  a tab without one asks `Studio.queue(browser)` every 10 s while visible.
+- **The browser id is a secret**, like a job id: whoever has it sees that browser's jobs. Never log it.
+- Tests that make jobs use the `worker` fixture; a page check that holds several gets a server of its own (`@check(own=True)`).
 
 ## The pytincture page
 
@@ -152,7 +174,7 @@ BFF classes; binary stays plain HTTP (`POST /upload`, `GET /held/{job}/{f}`, `GE
 | `/generate`, `/job/{id}`, `/checkpoints`, `/loras`, `/gallery`, `/prompts`, `/comfy-status` | BFF methods (`Studio`); those routes are gone |
 
 What changed on purpose (details in `PYTINCTURE_PLAN.md`):
-- **Progress is streamed** (`Studio.follow()`, a `@bff_stream`): state on change plus a 5 s
+- **Progress is streamed** (`Studio.watch()`, a `@bff_stream`): state on change plus a 5 s
   heartbeat; the stream ends itself after `IGUANA_STREAM_BUDGET` with `{"type":"continue"}` and
   the page calls it again — that is how a 30-min video gets past pytincture's 300 s stream cap.
   Job ids are in `localStorage` (`iguana.jobs`), so **a reload or another tab picks the job up**.
@@ -722,9 +744,8 @@ from the CLI too (any name containing `flux` switches workflow). Still missing: 
 subcommand, and none of the GUI's per-checkpoint step/CFG tuning, so lightning models need an
 explicit `--steps 6 --cfg 2`.
 
-**2. Jobs are in-memory only.** `JOBS` in `services/jobs.py` has no eviction and no persistence:
-it grows for the process lifetime and every running job is lost on restart (finished ones are held on disk). This bites harder since Animate
-landed — losing a 3 s still is nothing, losing a several-minute video job is not.
+**2. The running job is lost on a restart**, on purpose (it ends with an error); waiting ones go on. This bites most
+for a several-minute video.
 
 ## Video — WAN 2.2 TI2V 5B (Animate)
 
@@ -789,7 +810,7 @@ Measured on this box: 25 frames at 960×544, 20 steps → **41 s**; 81 frames at
 
 "Running…" is adequate for a 4-second still and useless for a 3-minute video, where the
 only question is whether it is 40% done or hung. `jobs.view()` carries `phase`,
-`progress {value, max}` and `eta`; the page receives it over `Studio.follow()` (streamed,
+`progress {value, max}` and `eta`; the page receives it over `Studio.watch()` (streamed,
 not polled since the pytincture switch-over) and renders a bar beside the spinner.
 
 - **The websocket is the only source.** `/api/jobs/{id}` (new in v0.31.1) reports a status
@@ -829,7 +850,7 @@ later, 55 s total including decode and mux.
 
 ## Cancelling a job
 
-The job card has a **Cancel** button from the moment the server has given the job an id
+Each job in the list has a **Cancel** button from the moment the server has given the job an id
 (`Studio.cancel(job_id)` → `jobs.cancel()` → `client.cancel(prompt_id)`). The job ends with
 status **`cancelled`** — its own status, not `error` — and the card reads "Cancelled.".
 
@@ -848,7 +869,8 @@ status **`cancelled`** — its own status, not `error` — and the card reads "C
   `execution_interrupted`), so `_run` marks a job `cancelled` whenever the flag is set,
   whatever came back. Nothing is downloaded from a cancelled job, even one that finished
   in the meantime.
-- **Before ComfyUI has the job** (uploading, building the graph) there is no `prompt_id`:
+- **A job still in line** just leaves it, at once; ComfyUI never hears of it.
+- **Before ComfyUI has the running job** (building the graph) there is no `prompt_id`:
   `cancel()` only sets the flag, and `_run` / `on_queued` act on it. `_CANCEL_LOCK` covers
   "read the id / set the flag" on one side and "store the id / read the flag" on the
   other, so a cancel landing exactly as the job is queued is never lost.
@@ -915,10 +937,10 @@ BFF: `Studio` (`checkpoints`, `loras`, `comfy_status`, `generate(task, fields, u
 
 ## Key design decisions
 - **The page streams; `client.py` uses a websocket.** The page follows a job over
-  `Studio.follow()` (a BFF stream that reconnects by job id, so it also survives a reload).
+  `Studio.watch()` (a BFF stream that reconnects by browser id, so it also survives a reload).
   Toward ComfyUI it is a websocket, because step-level progress is exposed nowhere else, with
   the `/history` polling loop kept as the fallback when the socket can't be had.
-- **Threading** — each generation runs in a `daemon=True` thread; no queue, no worker pool.
+- **Threading** — one worker thread runs all jobs, one at a time ([The job queue](#the-job-queue)).
 - **No JS build step** — the page is Python modules under `appcode/` that pytincture ships to
   Pyodide, plus one stylesheet.
 - **Path traversal protection** — `GET /outputs/{filename}` applies `Path(filename).name` and serves only

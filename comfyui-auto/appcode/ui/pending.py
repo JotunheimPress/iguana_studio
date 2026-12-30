@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import json
 import time
+import uuid
 
 import js
 
 KEY = "iguana.jobs"
+BROWSER = "iguana.browser"
 QUIET = 15                       # seconds; the progress stream speaks every 5
 
 
@@ -31,6 +33,24 @@ def _save(entries: list[dict]) -> None:
         pass
 
 
+_unsaved = ""
+
+
+def browser_id() -> str:
+    """This browser's random id, made once. The server finds the browser's jobs by it, so it is
+    as secret as a job id. Without storage it lasts as long as the page."""
+    global _unsaved
+    try:
+        found = js.localStorage.getItem(BROWSER)
+        if found:
+            return str(found)
+        js.localStorage.setItem(BROWSER, _unsaved or str(uuid.uuid4()))
+        return str(js.localStorage.getItem(BROWSER))
+    except Exception:  # noqa: BLE001 - no storage
+        _unsaved = _unsaved or str(uuid.uuid4())
+        return _unsaved
+
+
 def orphans() -> list[str]:
     """Jobs no tab is following, oldest first."""
     now = time.time()
@@ -41,23 +61,28 @@ def known(job_id: str) -> bool:
     return any(e["id"] == job_id for e in _load())
 
 
-def touch(job_id: str) -> None:
-    """This tab has the job in hand (adds it if it is new)."""
+def waiting() -> bool:
+    """Whether this browser waits for any job at all."""
+    return bool(_load())
+
+
+def touch(*job_ids: str) -> None:
+    """This tab has the jobs in hand (adds those that are new)."""
     entries, now = _load(), time.time()
-    for e in entries:
-        if e["id"] == job_id:
-            e["seen"] = now
-            break
-    else:
-        entries.append({"id": job_id, "started": now, "seen": now})
+    have = {e["id"]: e for e in entries}
+    for job_id in job_ids:
+        if job_id in have:
+            have[job_id]["seen"] = now
+        else:
+            entries.append({"id": job_id, "started": now, "seen": now})
     _save(entries)
 
 
-def let_go(job_id: str) -> None:
-    """Not finished with, but nobody is on it now."""
+def let_go(*job_ids: str) -> None:
+    """Not finished with, but nobody is on them now."""
     entries = _load()
     for e in entries:
-        if e["id"] == job_id:
+        if e["id"] in job_ids:
             e["seen"] = 0
     _save(entries)
 

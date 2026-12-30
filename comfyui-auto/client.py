@@ -12,6 +12,11 @@ COMFY_PORT = os.environ.get("COMFY_PORT", "8188")
 COMFY_URL = f"http://{COMFY_HOST}:{COMFY_PORT}"
 
 
+# For the requests that carry a graph or a file. One worker makes them for everyone's jobs, so none
+# may wait for ever on a ComfyUI that accepts connections and never answers.
+ANSWER_SECONDS = 60
+
+
 class Cancelled(Exception):
     """The caller asked for the job to stop (see `cancel` and `should_stop`)."""
 
@@ -44,6 +49,17 @@ def queue_busy() -> bool:
     return bool(q.get("queue_running") or q.get("queue_pending"))
 
 
+def queued(prompt_id: str) -> str | None:
+    """Where one job is in ComfyUI's queue: "running", "pending", or None when it isn't there."""
+    resp = requests.get(f"{COMFY_URL}/queue", timeout=5)
+    resp.raise_for_status()
+    q = resp.json()
+    for key, state in (("queue_running", "running"), ("queue_pending", "pending")):
+        if any(item[1] == prompt_id for item in q.get(key) or []):
+            return state
+    return None
+
+
 def free_memory() -> None:
     """Ask ComfyUI to unload its models and give the GPU memory back."""
     resp = requests.post(f"{COMFY_URL}/free",
@@ -58,7 +74,8 @@ def upload_image(image_path: str | Path) -> str:
     `input/`, where every source ever used would stay. `[temp]` is ComfyUI's own notation.
     """
     with open(image_path, "rb") as f:
-        resp = requests.post(f"{COMFY_URL}/upload/image", files={"image": f}, data={"type": "temp"})
+        resp = requests.post(f"{COMFY_URL}/upload/image", files={"image": f}, data={"type": "temp"},
+                             timeout=ANSWER_SECONDS)
     resp.raise_for_status()
     return resp.json()["name"] + " [temp]"
 
@@ -71,10 +88,18 @@ def queue_prompt(workflow: dict, client_id: str | None = None) -> str:
     that is sent here. Left unset it is random, which is fine for fire-and-forget.
     """
     client_id = client_id or str(uuid.uuid4())
-    resp = requests.post(
-        f"{COMFY_URL}/prompt",
-        json={"prompt": workflow, "client_id": client_id},
-    )
+    # The id is ours, so that a job whose answer never came can still be named, and stopped.
+    prompt_id = str(uuid.uuid4())
+    try:
+        resp = requests.post(f"{COMFY_URL}/prompt", timeout=ANSWER_SECONDS,
+                             json={"prompt": workflow, "client_id": client_id, "prompt_id": prompt_id})
+    except requests.exceptions.Timeout:
+        try:
+            cancel(prompt_id)
+        except requests.exceptions.RequestException:
+            pass
+        # Not a requests error: those make the caller queue the job a second time.
+        raise RuntimeError("ComfyUI did not answer, so this job was given up. It may need a restart.") from None
     if not resp.ok:
         try:
             detail = resp.json()
@@ -86,6 +111,18 @@ def queue_prompt(workflow: dict, client_id: str | None = None) -> str:
 
 class Stalled(TimeoutError):
     """ComfyUI started the job and then gave no sign of life for too long."""
+
+
+class Lost(Exception):
+    """ComfyUI has neither the job nor a result of it."""
+
+    def __init__(self):
+        super().__init__("ComfyUI no longer has this job: it restarted, or the job was removed there.")
+
+
+LOST_AFTER = 3                            # looks in a row that find no trace of the job
+LOOK_SECONDS = 30                         # how often a silent websocket's job is looked up in the queue
+SILENT_SECONDS = 600                      # ComfyUI answers nothing at all for this long: it hangs
 
 
 def cancel(prompt_id: str) -> None:
@@ -105,17 +142,35 @@ def wait_for_completion(prompt_id: str, timeout: int = 600, poll_interval: float
                         should_stop=None) -> dict:
     """Poll /history until the job is done. Raises TimeoutError if it takes too long.
 
+    `timeout` starts when the job leaves ComfyUI's waiting line: the jobs ahead of it, other
+    apps' included, are not its doing. A job ComfyUI has no trace of raises Lost, and a
+    ComfyUI that answers nothing for SILENT_SECONDS raises Stalled.
     A job removed from the queue never reaches /history, so `should_stop` is what ends
     this wait after a cancel (raises Cancelled)."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    deadline, misses, answered = None, 0, time.time()
+    while deadline is None or time.time() < deadline:
         if should_stop is not None and should_stop():
             raise Cancelled(prompt_id)
-        resp = requests.get(f"{COMFY_URL}/history/{prompt_id}")
-        resp.raise_for_status()
-        history = resp.json()
-        if prompt_id in history:
-            return history[prompt_id]
+        try:
+            # History first: a job that ends between the two looks is found by the next one.
+            resp = requests.get(f"{COMFY_URL}/history/{prompt_id}", timeout=10)
+            resp.raise_for_status()
+            history = resp.json()
+            if prompt_id in history:
+                return history[prompt_id]
+            state = queued(prompt_id)
+            misses, answered = 0 if state else misses + 1, time.time()
+            if state == "pending":
+                deadline = None
+            elif deadline is None:
+                deadline = time.time() + timeout
+        except requests.exceptions.Timeout:             # busy, not gone: nothing new is known
+            if time.time() - answered > SILENT_SECONDS:
+                raise Stalled(f"ComfyUI has not answered for {SILENT_SECONDS}s") from None
+        except requests.exceptions.ConnectionError:     # not there at all: its queue went with it
+            misses += 1
+        if misses >= LOST_AFTER:
+            raise Lost()
         time.sleep(poll_interval)
     raise TimeoutError(f"Job {prompt_id} did not finish within {timeout}s")
 
@@ -162,7 +217,7 @@ def download_outputs(result: dict, save_dir: str | Path = "outputs", rename=None
             "subfolder": item.get("subfolder", ""),
             "type": item.get("type", "output"),
         }
-        resp = requests.get(f"{COMFY_URL}/view", params=params)
+        resp = requests.get(f"{COMFY_URL}/view", params=params, timeout=ANSWER_SECONDS)
         resp.raise_for_status()
         out_path = save_dir / (rename(item["filename"]) if rename else item["filename"])
         out_path.write_bytes(resp.content)
@@ -192,7 +247,8 @@ def _watch_progress(workflow: dict, timeout: int, on_progress, on_queued=None,
 
     `stall` is how many seconds a job may run without a message about it (a step, the next
     node) before this raises Stalled. Waiting behind other jobs doesn't count: the clock starts
-    with the first message, which ComfyUI sends when it starts the job.
+    with the first message, which ComfyUI sends when it starts the job. So does `timeout`'s. While
+    a job is silent, ComfyUI's queue is asked now and then where it is.
     """
     import websocket                                   # websocket-client, sync by design
 
@@ -218,12 +274,26 @@ def _watch_progress(workflow: dict, timeout: int, on_progress, on_queued=None,
             pass
 
     try:
-        deadline = time.time() + timeout
-        alive = None                                    # when ComfyUI last said something of this job
+        deadline = alive = None                         # alive: when ComfyUI last said something of this job
+        answered = heard = time.time()                  # by /queue; about this job, by either
         ws.settimeout(1)                                # also how soon a cancel is noticed
-        while time.time() < deadline:
+        while deadline is None or time.time() < deadline:
             if should_stop is not None and should_stop():
                 raise Cancelled(prompt_id)
+            if time.time() - heard >= LOOK_SECONDS:
+                try:
+                    state = queued(prompt_id)
+                    answered = time.time()
+                except (requests.exceptions.RequestException, ValueError):
+                    state = "unknown"
+                    if deadline is None and time.time() - answered > SILENT_SECONDS:
+                        raise Stalled(f"ComfyUI has not answered for {SILENT_SECONDS}s") from None
+                if state is None:
+                    return prompt_id                    # its end was missed: the caller finds the result
+                if state == "running" and deadline is None:
+                    alive = time.time()                 # its start may be the next message we read
+                    deadline = alive + timeout
+                heard = time.time()
             if stall and alive is not None and time.time() - alive > stall:
                 raise Stalled(f"Job {prompt_id} made no progress for {stall:.0f}s")
             try:
@@ -239,7 +309,8 @@ def _watch_progress(workflow: dict, timeout: int, on_progress, on_queued=None,
             if data.get("prompt_id") not in (None, prompt_id):
                 continue
             if data.get("prompt_id") == prompt_id:
-                alive = time.time()
+                alive = heard = time.time()
+                deadline = deadline or alive + timeout
             if kind == "progress":
                 report(data.get("value"), data.get("max"), data.get("node"))
             elif kind == "executing":

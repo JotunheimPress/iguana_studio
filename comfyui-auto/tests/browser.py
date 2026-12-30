@@ -83,6 +83,9 @@ class Comfy(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def holds(self, job):
+        return "HOLD" in job["text"] and not any(r in job["text"] for r in self.released)
+
     def do_GET(self):
         path, _, query = self.path.partition("?")
         if path == "/system_stats":
@@ -93,13 +96,14 @@ class Comfy(http.server.BaseHTTPRequestHandler):
             self.reply({"LoraLoader": {"input": {"required": {"lora_name": [[]]}}}})
         elif path.startswith("/history/"):
             job = self.jobs.get(path.rsplit("/", 1)[1])
-            held = job and "HOLD" in job["text"] and not any(r in job["text"] for r in self.released)
+            held = job and self.holds(job)
             self.reply({} if not job or held else {job["id"]: {"status": {"status_str": "success"}, "outputs": {
                 "9": {"images": [{"filename": job["file"], "subfolder": "", "type": "output"}]}}}})
         elif path == "/view":
             self.reply(self.files[urllib.parse.parse_qs(query)["filename"][0]], "application/octet-stream")
         else:
-            self.reply({"queue_running": [], "queue_pending": []})
+            self.reply({"queue_running": [[0, j["id"]] for j in list(self.jobs.values()) if self.holds(j)],
+                        "queue_pending": []})
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))

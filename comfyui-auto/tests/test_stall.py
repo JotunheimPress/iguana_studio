@@ -42,11 +42,12 @@ def watch(monkeypatch):
     clock = types.SimpleNamespace(now=1000.0)
     monkeypatch.setattr(client, "time", types.SimpleNamespace(time=lambda: clock.now, sleep=lambda s: None))
     monkeypatch.setattr(client, "queue_prompt", lambda w, client_id=None: "p-1")
+    monkeypatch.setattr(client, "queued", lambda pid: go.queued)
 
     def go(said, stall=600, timeout=1800):
         monkeypatch.setattr(websocket, "WebSocket", lambda: Socket(clock, said))
         return client._watch_progress({}, timeout, lambda *a: None, stall=stall)
-    go.clock = clock
+    go.clock, go.queued = clock, "pending"
     return go
 
 
@@ -78,6 +79,77 @@ def test_no_limit_leaves_only_the_whole_jobs_timeout(watch):
     with pytest.raises(TimeoutError) as e:
         watch([msg("execution_start")], stall=0)
     assert not isinstance(e.value, client.Stalled)
+
+
+def test_waiting_behind_other_jobs_is_not_the_jobs_own_time(watch):
+    assert watch([5000, msg("execution_start"), 100, msg("execution_success")], timeout=600) == "p-1"
+
+
+def test_the_jobs_own_time_starts_when_it_starts(watch):
+    with pytest.raises(TimeoutError):
+        watch([1000, msg("execution_start")], stall=0, timeout=600)
+    assert 1600 <= watch.clock.now - 1000 <= 1605
+
+
+def test_a_silent_job_comfyui_is_not_holding_back_is_polled_for(watch):
+    watch.queued = None
+    assert watch([], timeout=600) == "p-1"
+    assert watch.clock.now - 1000 <= client.LOOK_SECONDS + 1
+
+
+class Polled:
+    """ComfyUI without a websocket. `at(seconds)` gives "pending", "running", "done", None (it has
+    no such job) or an exception."""
+
+    def __init__(self, monkeypatch, at):
+        self.now, self.at = 0.0, at
+        monkeypatch.setattr(client, "time", types.SimpleNamespace(time=lambda: self.now, sleep=self.sleep))
+        monkeypatch.setattr(client.requests, "get", self.get)
+
+    def sleep(self, s):
+        self.now += s
+
+    def get(self, url, **kw):
+        state = self.at(self.now)
+        if isinstance(state, Exception):
+            raise state
+        if "/history/" in url:
+            data = {"p-1": {"outputs": {}}} if state == "done" else {}
+        else:
+            data = {f"queue_{k}": [[1, "p-1", {}]] if state == k else [] for k in ("running", "pending")}
+        return types.SimpleNamespace(ok=True, raise_for_status=lambda: None, json=lambda: data)
+
+
+def test_polling_leaves_the_wait_out_too(monkeypatch):
+    Polled(monkeypatch, lambda t: "pending" if t < 5000 else "running" if t < 5500 else "done")
+    assert client.wait_for_completion("p-1", timeout=600) == {"outputs": {}}
+
+
+def test_a_polled_job_that_runs_too_long_is_stopped(monkeypatch):
+    comfy = Polled(monkeypatch, lambda t: "pending" if t < 5000 else "running")
+    with pytest.raises(TimeoutError):
+        client.wait_for_completion("p-1", timeout=600)
+    assert 5600 <= comfy.now <= 5605
+
+
+@pytest.mark.parametrize("gone", [None, client.requests.exceptions.ConnectionError("refused")])
+def test_a_job_comfyui_lost_ends_soon(monkeypatch, gone):
+    comfy = Polled(monkeypatch, lambda t: "running" if t < 100 else gone)
+    with pytest.raises(client.Lost, match="no longer has this job"):
+        client.wait_for_completion("p-1", timeout=600)
+    assert comfy.now <= 110
+
+
+def test_a_slow_answer_is_not_a_lost_job(monkeypatch):
+    slow = client.requests.exceptions.ReadTimeout("slow")
+    Polled(monkeypatch, lambda t: slow if t < 300 else "done")
+    assert client.wait_for_completion("p-1", timeout=600) == {"outputs": {}}
+
+
+def test_a_waiting_job_can_be_cancelled(monkeypatch):
+    comfy = Polled(monkeypatch, lambda t: "pending")
+    with pytest.raises(client.Cancelled):
+        client.wait_for_completion("p-1", timeout=600, should_stop=lambda: comfy.now > 2000)
 
 
 def ended(monkeypatch, error, refuse=None, queued=True):

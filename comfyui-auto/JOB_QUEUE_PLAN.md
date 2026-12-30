@@ -59,7 +59,7 @@ None.
 
 ## Steps
 
-### [ ] S-1: Waiting in ComfyUI no longer counts against a job
+### [x] S-1: Waiting in ComfyUI no longer counts against a job
 - Files: `client.py`, `services/jobs.py`, `tests/test_stall.py`, `tests/test_cancel.py`
 - Interfaces: `client.queued(prompt_id) -> "running" | "pending" | None`, from ComfyUI's `/queue`. New
   `client.Lost(Exception)`: ComfyUI no longer has the job.
@@ -70,6 +70,7 @@ None.
   limit is stopped; a lost job ends within 10 s; a cancel while pending still works.
 - Needs: nothing
 - Ticket: #44
+- Done 2026-12-30: pytest tests → 330 passed (9 new); tests/browser.py → PASS, its stand-in now has a queue.
 
 ### [ ] S-2: The queue: whose turn it is, and waiting jobs on disk
 - Files: `services/waiting.py` (new), `tests/test_waiting.py` (new)
@@ -154,3 +155,7 @@ A "how many" box, reordering or pausing the queue, a cancel-all button, prioriti
 starts, seeing other people's jobs, and a limit on video size.
 
 ## Decided while building
+
+- **D-13: A job ComfyUI lost says "ComfyUI no longer has this job: it restarted, or the job was removed there."**
+  Iguana can't tell the two apart, so S-1's wording claimed too much. A refused connection counts as a
+  look that found nothing; a slow answer doesn't. (Claude)

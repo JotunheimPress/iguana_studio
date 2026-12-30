@@ -13,7 +13,8 @@ from pyodide.ffi import to_js
 from wapyt import CellConfig, LayoutConfig, MainWindow, message
 
 from bff.studio import Studio
-from ui.common import by_id, failed, fmt_gb, load_script, load_state, proxy, save_state, spawn, toast
+from ui.common import by_id, copy_text, failed, fmt_gb, load_script, load_state, proxy, save_state, spawn, toast
+from ui.details import open_details
 from ui.gallery import GalleryView, ItemMenu, gallery_html, save_as
 from ui.jobs import JobView, output_html
 from ui.loras import LORA_MODES, LoraStack
@@ -21,6 +22,7 @@ from ui.panels import Panels, panels_html
 from ui.pending import browser_id
 from ui.place import Place, notice_html
 from ui.prompt import SIDEBAR_UNUSED, active_prompt
+from ui.recipe import HEAD_BYTES, from_png
 from ui.shell import LIBRARY, MODES as SHOWN, Shell, narrow, shell_html
 from ui.sidebar import Sidebar, form_html
 from ui.store import StoreError, store
@@ -98,7 +100,8 @@ class Iguana(MainWindow):
         self.jobs = JobView(self._sync_button, self.check_comfy)   # a job changes what is loaded
         self.menu = ItemMenu(on_send=self.send_to, on_delete=self._delete,
                              on_reuse=lambda name: spawn(self.reuse(name), "reuse settings"),
-                             on_download=lambda name: spawn(self.download(name), "download"))
+                             on_download=lambda name: spawn(self.download(name), "download"),
+                             on_details=lambda name: spawn(self.details(name), "details"))
         self.menu.bind(by_id("output-area"))
         self.gallery = GalleryView()
         self.gallery.mount(self.menu)
@@ -206,7 +209,37 @@ class Iguana(MainWindow):
             save_as(name, url)
             js.setTimeout(proxy(lambda: store.release(url)), 60_000)
 
-    async def reuse(self, name: str):
+    async def details(self, name: str):
+        """Gallery/result "⋯" or the viewer → how that output was made, and the ways to go on from it."""
+        held = self.jobs.held.get(name)
+        blob = await self._blob(name)
+        if blob is None:
+            return
+        try:
+            meta = held["meta"] if held else await store.meta(name)
+        except StoreError as exc:
+            meta = None
+            toast(f"Could not read the settings of {name}: {exc}", kind="error")
+        made = (meta or {}).get("made") or {}
+        if name.lower().endswith(".png"):        # its size; and the rest, for one from before `made` was saved
+            head = (await blob.slice(0, HEAD_BYTES).arrayBuffer()).to_bytes()
+            made = {**from_png(head), **made}
+        style = self.styles.find(((meta or {}).get("ui") or {}).get("values", {}).get("st-style"))
+        url = str(js.URL.createObjectURL(blob))
+
+        def act(btn):
+            if not btn:
+                return
+            again = str(btn.getAttribute("data-again") or "")
+            if again:
+                modal.close()
+                spawn(self.reuse(name, again == "same"), "use again")
+            else:
+                spawn(copy_text(str(btn.closest(".sg-copy").querySelector("p").textContent)), "copy")
+        modal = open_details(name, url, name.lower().endswith(".mp4"), meta, made, style["name"] if style else "", act,
+                             lambda: store.release(url))
+
+    async def reuse(self, name: str, same_seed: bool = True):
         """Gallery/result "⋯" or the viewer → put that output's prompt and settings back:
         its mode, the prompt rail, the mode's controls (with the seed it actually used)
         and the LoRA stack. Asks first if that would replace a different prompt."""
@@ -219,7 +252,8 @@ class Iguana(MainWindow):
         if mode not in dict(MODES):
             toast("Those settings are from a mode this version does not have.", kind="error")
             return
-        await self._put_back(name, mode, values, (meta.get("settings") or {}).get("seed"), ui.get("loras"))
+        await self._put_back(name, mode, values, (meta.get("settings") or {}).get("seed") if same_seed else -1,
+                             ui.get("loras"))
 
     async def _recreate(self, name: str, values: dict, seed: int, said: str) -> None:
         """A style's sample (ui/style_guide.py): fill the form with what it was made with."""

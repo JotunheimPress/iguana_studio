@@ -171,7 +171,7 @@ def test_the_guide_covers_every_starter():
 
     tree = ast.parse((ROOT / "appcode" / "ui" / "style_guide.py").read_text())
     data = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body
-            if isinstance(n, ast.Assign) and n.targets[0].id in ("GUIDE", "FILES", "COMPARED", "MODELS")}
+            if isinstance(n, ast.Assign) and n.targets[0].id in ("GUIDE", "FILES", "COMPARED")}
     assert list(data["GUIDE"]) == list(LOOKS) and set(data["FILES"]) == set(FOR)
     assert all(set(g) == {"subject", "summary", "good", "tip"} and all(g.values()) for g in data["GUIDE"].values())
     want = {f"starter-{look}-{f}.webp" for look in LOOKS for f in data["FILES"].values()}
@@ -182,8 +182,10 @@ def test_the_guide_covers_every_starter():
     from services.writer import reads_negative
     from ui.starters import starters
 
+    tree = ast.parse((ROOT / "appcode" / "ui" / "details.py").read_text())
+    models = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == "MODELS")
     made = json.loads((ROOT / "appcode" / "static" / "samples" / "samples.json").read_text())
-    assert {f"{k}.webp" for k in made} == want and {r["model"] for r in made.values()} == set(data["MODELS"])
+    assert {f"{k}.webp" for k in made} == want and {r["model"] for r in made.values()} == set(models)
     for s in starters():
         r, subject = made[f"starter-{s['look']}-{data['FILES'][s['base']]}"], data["GUIDE"][s["look"]]["subject"]
         now = sd.compile(subject, s, [], r["model"], reads_negative(r["model"], s["base"]))

@@ -144,9 +144,9 @@ class Thumbs:
 
 
 class ItemMenu:
-    def __init__(self, on_send, on_delete, on_reuse, on_download) -> None:
+    def __init__(self, on_send, on_delete, on_reuse, on_download, on_details) -> None:
         self.on_send, self.on_delete, self.on_reuse = on_send, on_delete, on_reuse
-        self.on_download = on_download
+        self.on_download, self.on_details = on_download, on_details
         self.anchor = None
         self.name = ""
         menu = js.document.createElement("div")
@@ -182,7 +182,8 @@ class ItemMenu:
     def open(self, btn, name: str) -> None:
         self.close()
         self.name, self.anchor = name, btn
-        rows = ['<button type="button" data-act="download"><span class="mi-icon">↓</span>Download</button>']
+        rows = ['<button type="button" data-act="details"><span class="mi-icon">ⓘ</span>Details</button>',
+                '<button type="button" data-act="download"><span class="mi-icon">↓</span>Download</button>']
         if name.lower().endswith(SOURCES):
             rows += [f'<button type="button" data-act="{a}"><span class="mi-icon">{i}</span>{lab}</button>'
                      for a, i, lab in (("refine", "✎", "Refine"), ("edit", "✦", "Edit"),
@@ -225,6 +226,8 @@ class ItemMenu:
             self.on_send(act, name)
         elif act == "reuse":
             self.on_reuse(name)
+        elif act == "details":
+            self.on_details(name)
         elif act == "download":
             self.on_download(name)
         elif act == "delete":
@@ -249,7 +252,7 @@ class GalleryView:
         menu.bind(grid)
         # The viewer walks this list and reuses the menu's actions (send / delete).
         self.viewer = Viewer(lambda: self.items, menu.on_send, menu.on_delete, menu.on_reuse,
-                             menu.on_download)
+                             menu.on_download, menu.on_details)
 
     def _on_resize(self) -> None:
         self.key = ""

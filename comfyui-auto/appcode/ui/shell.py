@@ -124,7 +124,8 @@ class Shell:
 class Modal:
     """A window over the page. Esc, a click beside it and anything with `data-close` close it."""
 
-    def __init__(self, html: str, label: str, cls: str = "") -> None:
+    def __init__(self, html: str, label: str, cls: str = "", on_close=None) -> None:
+        self.on_close = on_close or (lambda: None)
         self.back_to = js.document.activeElement
         self.el = js.document.createElement("div")
         self.el.className = "ig-modal-veil"
@@ -157,6 +158,7 @@ class Modal:
         page_inert(False)
         if self.back_to:
             self.back_to.focus()
+        self.on_close()
 
 
 def narrow() -> bool:

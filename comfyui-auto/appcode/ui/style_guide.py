@@ -16,22 +16,13 @@ import js
 from wapyt import message
 
 from ui.common import by_id, copy_text, esc, proxy, spawn, toast
+from ui.details import MODELS, facts, made_html
 from ui.shell import Modal
 from ui.starters import FOR, LOOKS, starter_id
 from ui.style_doc import LABELS, TYPES
 
 FILES = {"FLUX.2": "flux2", "Z-Image": "z-image", "FLUX": "flux", "SDXL": "sdxl"}
 NAMES = {"FLUX": "FLUX.1"}                       # the page's other lists say FLUX
-MODELS = {                                        # what drew the samples: (name, made by, licence, page)
-    "flux-2-klein-4b.safetensors": ("FLUX.2 Klein 4B", "Black Forest Labs", "Apache 2.0",
-                                    "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B"),
-    "z_image_turbo_bf16.safetensors": ("Z-Image Turbo", "Tongyi-MAI", "Apache 2.0",
-                                       "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo"),
-    "flux1-schnell-Q4_K_S.gguf": ("FLUX.1 schnell, as a 4-bit GGUF", "Black Forest Labs", "Apache 2.0",
-                                  "https://huggingface.co/city96/FLUX.1-schnell-gguf"),
-    "juggernautXL_ragnarokBy.safetensors": ("Juggernaut XL Ragnarok", "KandooAI and RunDiffusion", "terms on its page",
-                                            "https://civitai.com/models/133005?modelVersionId=1759168"),
-}
 
 GUIDE = {
     "editorial-portrait": {
@@ -119,30 +110,12 @@ def _card(style: dict, mine: bool) -> str:
             f'aria-label="Use {esc(style["name"])}">Use →</button></article>')
 
 
-def _facts(rows) -> str:
-    return "<dl>" + "".join(f"<dt>{esc(k)}</dt><dd>{esc(v)}</dd>" for k, v in rows if v) + "</dl>"
-
-
-def _copyable(title: str, text: str) -> str:
-    return (f'<div class="sg-copy"><div><b>{esc(title)}</b><button type="button" class="ig-btn small" data-sg-copy '
-            f'aria-label="Copy the {esc(title.lower())}"><i class="mdi mdi-content-copy"></i>Copy</button></div><p>{esc(text)}</p></div>')
-
-
 def _recipe(key: str, r: dict | None) -> str:
-    """How one sample was made, whole enough to make it again here or anywhere else."""
+    """How one sample was made, and a button that fills in the form with it."""
     if not r:
         return '<p class="ig-dim">How it was made could not be loaded.</p>'
-    name, maker, licence, page = MODELS[r["model"]]
-    needs = ", ".join([*r["encoders"], *([r["vae"]] if r["vae"] else [])])
-    return (f'<div class="sg-recipe"><p><a href="{esc(page)}" target="_blank" rel="noopener noreferrer">{esc(name)}</a> '
-            f'by {esc(maker)} ({esc(licence)})</p>'
-            + _facts((("Model file", r["model"]), ("It also needs", needs),
-                      ("Settings", f"{r['width']} × {r['height']}, {r['steps']} steps, CFG {r['cfg']:g}, sampler {r['sampler']}, "
-                                   f"scheduler {r['scheduler']}"), ("Seed", r["seed"])))
-            + _copyable("Prompt", r["prompt"])
-            + (_copyable("Negative prompt", r["negative"]) if r["negative"] else
-               '<p class="ig-dim">No negative prompt: this model reads none.</p>')
-            + f'<button type="button" class="ig-btn" data-sg-recreate="{esc(key)}"><i class="mdi mdi-refresh"></i>Recreate this picture</button></div>')
+    return (made_html(r) + f'<button type="button" class="ig-btn" data-sg-recreate="{esc(key)}">'
+            '<i class="mdi mdi-refresh"></i>Recreate this picture</button>')
 
 
 def _parts(style: dict, subject: str) -> str:
@@ -150,7 +123,7 @@ def _parts(style: dict, subject: str) -> str:
     rows = [("Subject", subject)] + [(LABELS[f], v if isinstance(v, str) else ", ".join(v)) for f, v in (
         (f, style[f]) for f in ("medium", "shot", "angle", "setting", "lens", "depth", "film", "lighting", "palette", "mood", "detail"))]
     return ('<details><summary>What each part of the prompt does</summary><p class="ig-dim">Keep them all for the same look. '
-            'For your own version, change the subject first, then one part at a time.</p>' + _facts(rows) + "</details>")
+            'For your own version, change the subject first, then one part at a time.</p>' + facts(rows) + "</details>")
 
 
 def _made_of(s: dict) -> str:
@@ -170,13 +143,13 @@ def _window(style: dict, starter: bool, samples: dict) -> str:
         art = (f'<img class="sg-big" src="{_src("starter", look, base)}" alt="{esc(style["name"])}, drawn by {esc(type_name(base))}">'
                f'<div class="sg-types" role="group" aria-label="The same style for each model type">{others}</div>')
         text += (f'<p class="ig-lead">{esc(g["summary"])}</p>'
-                 + _facts((("Good for", g["good"]), ("Tip", g["tip"]))))
+                 + facts((("Good for", g["good"]), ("Tip", g["tip"]))))
         key = f"starter-{look}-{FILES[base]}"
         more = f'<h3>How this picture was made</h3>{_recipe(key, samples.get(key))}{_parts(style, g["subject"])}'
     else:
         art = f'<div class="sg-big sg-letter">{esc(style["name"][:1].upper())}</div>'
-        text += _facts((("Made of", _made_of(style)), ("Mood", ", ".join(style["mood"])), ("Details", ", ".join(style["detail"])),
-                        ("Kept out", style["negative"])))
+        text += facts((("Made of", _made_of(style)), ("Mood", ", ".join(style["mood"])), ("Details", ", ".join(style["detail"])),
+                       ("Kept out", style["negative"])))
     return (f'<div class="sg-window"><div class="sg-art"><div class="sg-stay">{art}</div></div><div class="sg-text">{text}<div class="ig-btns">'
             f'<button type="button" class="ig-btn primary" data-sg-use="{esc(style["id"])}">Use this style</button>'
             f'<button type="button" class="ig-btn" data-sg-edit="{esc(style["id"])}">{"Look inside or copy" if starter else "Edit"}</button>'

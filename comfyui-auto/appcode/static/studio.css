@@ -179,6 +179,7 @@ body { font: 14px var(--sans); }
 .sg-text .ig-x { top: 14px; margin: -10px -12px 0 10px; }
 .sg-text .ig-lead { margin: 10px 0 16px; }
 .sg-text h3 { padding-top: 20px; margin: 26px 0 8px; border-top: 1px solid var(--line); }
+.sg-file { margin: 0 0 14px; overflow-wrap: anywhere; }
 .sg-recipe dl { margin: 10px 0 12px; }
 .sg-recipe > p { margin: 0 0 12px; }
 .sg-recipe a { color: var(--accText); font-weight: 700; }

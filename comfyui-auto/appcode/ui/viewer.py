@@ -45,7 +45,8 @@ def viewer_html() -> str:
     zoom = (_btn("zoom-out", "−", "Zoom out (−)") + '<span class="iv-zoom" id="iv-zoom">100%</span>'
             + _btn("zoom-in", "+", "Zoom in (+)") + _btn("fit", "Fit", "Fit to window (0)", "iv-text")
             + _btn("actual", "1:1", "Actual size (1)", "iv-text"))
-    acts = (_btn("download", "↓ Download", "Download", "iv-text")
+    acts = (_btn("details", "ⓘ Details", "How this was made: model, prompt, settings, seed", "iv-text")
+            + _btn("download", "↓ Download", "Download", "iv-text")
             + _btn("refine", "✎ Refine", "Refine this image", "iv-text iv-img-only")
             + _btn("edit", "✦ Edit", "Edit this image", "iv-text iv-img-only")
             + _btn("animate", "▷ Animate", "Animate this image", "iv-text iv-img-only")
@@ -65,11 +66,11 @@ def viewer_html() -> str:
 
 
 class Viewer:
-    def __init__(self, items, on_send, on_delete, on_reuse, on_download) -> None:
+    def __init__(self, items, on_send, on_delete, on_reuse, on_download, on_details) -> None:
         """`items()` → the gallery's list; `on_send(act, name)`; `on_delete(name)` (confirms);
         `on_reuse(name)` puts the output's saved settings back (it closes the viewer)."""
         self.items, self.on_send, self.on_delete, self.on_reuse = items, on_send, on_delete, on_reuse
-        self.on_download = on_download
+        self.on_download, self.on_details = on_download, on_details
         self.urls: dict[str, str] = {}                      # object URLs: this item and its neighbours
         self.index = 0
         self.name = ""
@@ -374,6 +375,8 @@ class Viewer:
             self.actual()
         elif act == "tab":
             spawn(self._open_tab(name), "open in a tab")
+        elif act == "details":
+            self.on_details(name)
         elif act == "download":
             self.on_download(name)
         elif act in ("refine", "edit", "animate") and not _is_video(name):
@@ -387,7 +390,7 @@ class Viewer:
     def _on_key(self, ev) -> None:
         if not self.is_open or ev.ctrlKey or ev.metaKey or ev.altKey:
             return
-        if js.document.querySelector(".wapyt-msg-overlay, .wapyt-modal-overlay"):
+        if js.document.querySelector(".wapyt-msg-overlay, .wapyt-modal-overlay, .ig-modal-veil:not([hidden])"):
             return                                          # a dialog on top owns the keys
         act = {"Escape": "close", "ArrowLeft": "prev", "ArrowRight": "next",
                "+": "zoom-in", "=": "zoom-in", "-": "zoom-out", "_": "zoom-out",

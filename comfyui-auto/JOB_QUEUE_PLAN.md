@@ -69,7 +69,7 @@ None.
 - Check: `pytest tests`, with new tests: pending longer than the limit, then runs, ends `done`; running past the
   limit is stopped; a lost job ends within 10 s; a cancel while pending still works.
 - Needs: nothing
-- Ticket:
+- Ticket: #44
 
 ### [ ] S-2: The queue: whose turn it is, and waiting jobs on disk
 - Files: `services/waiting.py` (new), `tests/test_waiting.py` (new)
@@ -81,7 +81,7 @@ None.
 - Check: `pytest tests/test_waiting.py`: A adds 3, B adds 1, C adds 1 → A B C A A; someone just served goes behind
   others; ties; a folder without a readable `job.json` is dropped and the rest still load; permissions.
 - Needs: nothing
-- Ticket:
+- Ticket: #45
 
 ### [ ] S-3: One worker runs the queue, and a restart picks it up
 - Files: `services/jobs.py`, `service.py`, `services/vram.py`, `tests/test_queue.py` (new), existing job tests
@@ -96,7 +96,7 @@ None.
 - Check: `pytest tests`, with new tests: never two jobs in ComfyUI from Iguana; turns across two people; the recovery cases;
   ComfyUI down and back; cancel racing the worker's pick; an unexpected exception in one job doesn't end the worker.
 - Needs: S-1, S-2
-- Ticket:
+- Ticket: #46
 
 ### [ ] S-4: The server's side of the page: adding, the limit, one stream
 - Files: `appcode/bff/studio.py`, `run-podman.sh` (passes `IGUANA_QUEUE_LIMIT` when set), `tests/test_queue.py`, `tests/test_run_podman.py`
@@ -109,7 +109,7 @@ None.
 - Check: `pytest tests`: one browser's stream never holds another's jobs; the 11th job is refused, also with two requests at once; a
   signed-in person's limit covers all their browsers; no browser id or prompt in the job log.
 - Needs: S-3
-- Ticket:
+- Ticket: #47
 
 ### [ ] S-5: The page: a list of jobs, and Generate that stays usable
 - Files: `appcode/iguana.py`, `appcode/ui/jobs.py`, `appcode/ui/pending.py`, the stylesheet, `appcode/bff/studio.py` (`follow()` goes), `tests/browser.py`, `tests/smoke.py`
@@ -122,7 +122,7 @@ None.
   results arrive in order in the gallery; reload mid-queue; a second tab shows the same list and saves nothing twice; a server restart
   mid-queue. Screenshots at desktop and phone width, looked at.
 - Needs: S-4
-- Ticket:
+- Ticket: #48
 
 ### [ ] S-6: Documentation
 - Files: `README.md`, `comfyui-auto/CLAUDE.md`, `docs/wiki/architecture.md`, `docs/wiki/troubleshooting.md`, `docs/wiki/getting-started.md`
@@ -130,7 +130,7 @@ None.
   setting, and what waits on the server's disk (D-9) are described; `who.py`'s note gets D-5's exception.
 - Check: `grep -rn "memory only\|live in memory" README.md docs comfyui-auto/CLAUDE.md` finds nothing about jobs.
 - Needs: S-5
-- Ticket:
+- Ticket: #49
 
 ### [ ] S-7: Installed and tried with real jobs
 - **Changes a running service: ask first.** It restarts Iguana, which ends any job running then. Undo: tag the current image
@@ -138,7 +138,7 @@ None.
 - Check: on the live page, three small images from one browser and one from a second: the second browser's runs second. Restart
   Iguana with jobs waiting: they run, and the interrupted one says so. `data/queue/` is empty afterwards.
 - Needs: S-6
-- Ticket:
+- Ticket: #50
 
 ## Likely failures
 

@@ -198,3 +198,11 @@ for each style; stopping the text model halfway; several prompts to choose from.
   page, and an answer may take minutes while a picture is drawn. Cost if wrong: none. (Claude)
 - **D-24: With a style, an empty negative is sent empty.** Without one, the server puts its default negative there, as before; with one, that
   would break D-5. Cost if wrong: a user who empties the box gets a picture without any negative, as they asked. (Claude)
+- **D-25: The AI adds at most 12 terms to a negative, and only for what is likely to go wrong.** Found in S-6: it wrote up to 25, some against
+  the picture itself ("indoor lighting" for an interior). Cost if wrong: a useful thirteenth term is lost. (Claude)
+- **D-26: Styles and the AI say how light falls, and name no equipment; the painted look says "illustration", not "book cover".** Found in S-6: the
+  lamp and gibberish titles were drawn. Cost if wrong: none. (Claude)
+
+S-6 so far (2026-12-30): 73 pictures drawn without errors, 16 of them again after D-26, which removed the lamps and titles. All 12 prompts in the
+last wording were the AI's at the first try, 10 to 14 s each; a style took 20 s. A picture took about 11 s on FLUX.2 Klein, 24 s on Z-Image Turbo
+and FLUX.1 schnell, 34 s on Juggernaut XL. The AI's part of the negative changed little on SDXL in these five. Waits for the user's judgement (Q-1).

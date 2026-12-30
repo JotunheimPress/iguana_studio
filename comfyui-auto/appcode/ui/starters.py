@@ -2,6 +2,9 @@
 
 A starter's id never changes: the page and pictures' settings remember it. `by` holds what is
 worded differently for one type; phrases for SDXL are kept short, since CLIP reads 77 tokens at a time.
+
+Words that name a thing get it drawn: "book cover" gave FLUX.2 pictures a title, "softbox" and "key light"
+put the lamp in the picture. Say how the light falls, and what kind of painting it is.
 """
 from __future__ import annotations
 
@@ -16,8 +19,8 @@ LOOKS = {
         "name": "Editorial portrait", "size": PORTRAIT,
         "medium": "editorial magazine portrait photograph", "shot": "head and shoulders shot", "angle": "eye level",
         "lens": "85mm lens", "depth": "shallow depth of field", "film": "fine natural grain",
-        "setting": "a plain, softly graded studio backdrop",
-        "lighting": ["large soft key light from one side", "gentle shadow on the other"],
+        "setting": "a plain, softly graded grey background",
+        "lighting": ["soft directional light from one side", "gentle shadow on the other"],
         "palette": ["muted neutrals"], "mood": ["composed", "direct"],
         "detail": ["natural skin texture", "sharp focus on the eyes"],
         "negative": _NOT_A_PHOTO + ", airbrushed skin, full body, harsh flash"},
@@ -61,13 +64,13 @@ LOOKS = {
         "medium": "commercial product photograph", "shot": "close-up shot filling most of the frame",
         "angle": "three-quarter view, slightly above", "lens": "100mm macro lens",
         "depth": "product in focus, background falling away", "setting": "a seamless plain surface and background",
-        "lighting": ["large softbox from above", "thin rim light along the edges"],
+        "lighting": ["soft diffused light from above", "thin bright highlights along the edges"],
         "palette": ["neutral grey"], "mood": ["clean", "precise"],
         "detail": ["crisp material texture", "controlled reflections"],
         "negative": "illustration, painting, hands, people, clutter, dust, scratches, busy background, harsh glare"},
     "painted-fantasy": {
         "name": "Painted fantasy", "size": PORTRAIT,
-        "medium": "painted fantasy book cover illustration, oil on canvas", "shot": "full figure in its surroundings",
+        "medium": "painted fantasy illustration, oil on canvas", "shot": "full figure in its surroundings",
         "angle": "low heroic angle", "film": "visible brushwork",
         "setting": "a vast imagined landscape under a dramatic sky",
         "lighting": ["dramatic sunbeams through cloud", "glowing rim light"],

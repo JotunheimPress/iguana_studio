@@ -146,6 +146,7 @@ def reads_negative(checkpoint: str, base: str) -> bool:
 
 _RULES = """- Keep everything the user says about the subject. Don't change who or what it is, or what it is doing.
 - Add concrete visible detail that fits: textures, clothing, surroundings, light. Don't add other main subjects.
+- Say how the light falls; don't name lamps, softboxes, cameras on stands or other studio equipment.
 - Name no artist, photographer, brand or real person that the user didn't name.
 - Add nothing sexual that the user didn't write. Never write anything sexual about someone who is or may be under 18.
 - Answer with one JSON object and nothing else."""

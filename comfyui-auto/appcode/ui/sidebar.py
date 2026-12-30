@@ -19,6 +19,7 @@ from ui.loras import loras_html
 from ui.modifiers import SECTIONS
 from ui.prompt import PROMPT_FIELDS, SAVED_PROMPT_FIELDS, SIDEBAR_UNUSED, active_prompt
 from ui.store import StoreError, store
+from ui.styles import boxes_html, picker_html
 
 
 def _select_html(fid: str, groups) -> str:
@@ -38,8 +39,9 @@ def sidebar_html() -> str:
         sections.append(f'<div class="section-label">{esc(title)}</div><div class="field-grid">{cells}</div>')
     return (
         '<aside class="sidebar"><div class="sidebar-inner" id="sb">'
+        + picker_html() +
         '<div class="prompt-sticky">'
-        '<div class="section-label sb-head">Prompt<button class="btn-clear" id="sb-clear">Clear</button></div>'
+        '<div class="section-label sb-head"><span id="prompt-label">Prompt</span><button class="btn-clear" id="sb-clear">Clear</button></div>'
         '<div class="saved-row">'
         '<select id="saved-prompts" title="Load a saved prompt"><option value="">Saved prompts…</option></select>'
         '<button id="sp-save" title="Save the sidebar (text, dropdowns, negative) under a name">Save</button>'
@@ -47,12 +49,14 @@ def sidebar_html() -> str:
         '</div>'
         '<textarea class="extra-prompt" id="f-extra" data-pf="1" rows="7" placeholder="Describe the '
         'subject — this is the prompt. The dropdowns below only append modifiers."></textarea>'
-        '<div class="section-label" style="margin-top:10px">Preview</div>'
-        '<div class="prompt-preview" id="prompt-preview">—</div>'
+        '<div id="preview-box"><div class="section-label" style="margin-top:10px">Preview</div>'
+        '<div class="prompt-preview" id="prompt-preview">—</div></div>'
+        + boxes_html() +
         '</div>'
         + loras_html()
+        + '<button class="mods-toggle hidden" id="mods-toggle"></button><div id="mods">'
         + "".join(sections)
-        + '</div></aside>')
+        + '</div></div></aside>')
 
 
 class Sidebar:
@@ -60,6 +64,7 @@ class Sidebar:
         self.get_mode = get_mode
         self.saved: list = []
         self.rendered = False                    # the picker shows self.saved
+        self.after = lambda: None                # called when the fields may have changed
 
     # --- wiring ------------------------------------------------------------------
     def mount(self) -> None:
@@ -131,6 +136,7 @@ class Sidebar:
         el.classList.toggle("preview-note", bool(note))
         if save:
             save_state({fid: f[fid] for fid in PROMPT_FIELDS})
+        self.after()
 
     def clear(self) -> None:
         for fid in PROMPT_FIELDS:

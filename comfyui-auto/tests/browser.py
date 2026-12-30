@@ -64,8 +64,12 @@ def png(width: int, height: int, rgb: bytes) -> bytes:
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+MODELS = ["sd_xl_base_1.0.safetensors", "flux1-schnell-fp8.safetensors", "absolutereality_v181.safetensors"]
+
+
 class Comfy(http.server.BaseHTTPRequestHandler):
-    """As much of ComfyUI as the app talks to. No websocket, so jobs are polled."""
+    """As much of ComfyUI as the app talks to. No websocket, so jobs are polled. It is the text
+    model as well: `written` answers what bff/writer.py asks of KoboldCPP."""
     jobs: dict = {}
     files: dict = {}
     released: set = set()
@@ -86,12 +90,27 @@ class Comfy(http.server.BaseHTTPRequestHandler):
     def holds(self, job):
         return "HOLD" in job["text"] and not any(r in job["text"] for r in self.released)
 
+    def written(self, asked: str) -> str:
+        subject = re.search(r"^Subject: (.*)$", asked, re.M)
+        if not subject:                                      # a style
+            medium = re.search(r"^Kind of picture: (.*)$", asked, re.M)
+            return json.dumps({"name": "Grainy street", "medium": medium[1] + ", reworded" if medium else "1970s street photograph",
+                               "shot": "full body shot", "lens": "28mm lens", "lighting": ["hard sun"], "mood": ["restless"],
+                               "negative": "3D render", "format": "portrait"})
+        while "SLOW" in subject[1] and not any(r in subject[1] for r in self.released):
+            time.sleep(0.05)
+        if "BAD" in subject[1]:
+            return "I would rather not."
+        return "Here you go: " + json.dumps({"prompt": f"AI wrote of {subject[1]}, in rich detail", "negative": "ai fault, " + subject[1]})
+
     def do_GET(self):
         path, _, query = self.path.partition("?")
-        if path == "/system_stats":
+        if path == "/api/v1/model":
+            self.reply({"result": "koboldcpp/test-model"})
+        elif path == "/system_stats":
             self.reply({"devices": [{"vram_total": 12 << 30, "vram_free": 8 << 30}]})
         elif path == "/object_info/CheckpointLoaderSimple":
-            self.reply({"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["sd_xl_base_1.0.safetensors"]]}}}})
+            self.reply({"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [MODELS]}}}})
         elif path == "/object_info/LoraLoader":
             self.reply({"LoraLoader": {"input": {"required": {"lora_name": [[]]}}}})
         elif path.startswith("/history/"):
@@ -108,6 +127,8 @@ class Comfy(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/v1/chat/completions":
+            return self.reply({"choices": [{"message": {"content": self.written(json.loads(body)["messages"][-1]["content"])}}]})
         if self.path == "/upload/image":
             self.uploads.append(body)
             return self.reply({"name": "source.png"})
@@ -151,7 +172,8 @@ class Server:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         env = {**os.environ, "PORT": str(self.port), "IGUANA_HOST": "127.0.0.1", "COMFY_HOST": "127.0.0.1",
-               "COMFY_PORT": str(self.comfy.server_port), "IGUANA_ALLOWED_HOSTS": "lan.test", "JOTUNHEIM_USER_ROOT": str(self.dir / "root")}
+               "COMFY_PORT": str(self.comfy.server_port), "IGUANA_ALLOWED_HOSTS": "lan.test",
+               "IGUANA_TEXT_URL": f"http://127.0.0.1:{self.comfy.server_port}", "JOTUNHEIM_USER_ROOT": str(self.dir / "root")}
         self.log, self.env = open(self.dir / "log", "w"), env
         self.url = f"http://localhost:{self.port}"
         self.start()
@@ -1123,6 +1145,206 @@ async def page_exports_in_parts(ctx, url, server, place):
     same(await everything(two), before, "all parts")
     same(await two.is_hidden("#gallery-export"), True, "a folder has no Export")
     await other.close()
+
+
+# ── image styles ─────────────────────────────────────────────────────────────
+
+SDXL, FLUX, SD15 = MODELS
+STARTER = "starter-street-documentary-sdxl"
+
+
+async def model(pg, name: str) -> None:
+    await pg.wait_for_selector("#st-pick:not(.hidden)")
+    await pg.select_option("#g-checkpoint", name)
+
+
+async def text(pg, box: str = "st-prompt") -> str:
+    return await pg.input_value("#" + box)
+
+
+async def sent_graph(pg, count: int) -> dict:
+    """The graph of the newest of `count` pictures of this page, as (positive, negative, size, steps)."""
+    name = (await saved(pg, count))[0]
+    meta = await pg.evaluate("n => S.meta(n)", name)
+    mark = json.dumps(meta["settings"]["prompt"])
+    graph = next(json.loads(j["text"]) for j in reversed(list(Comfy.jobs.values())) if mark in j["text"])
+    texts = [n["inputs"].get("text_g", n["inputs"].get("text", n["inputs"].get("t5xxl"))) for n in graph.values()
+             if n["class_type"].startswith("CLIPTextEncode")]
+    size = next(n["inputs"] for n in graph.values() if n["class_type"].startswith("Empty"))
+    return {"positive": texts[0], "negative": texts[1] if len(texts) > 1 else None, "size": (size["width"], size["height"])}
+
+
+async def shot(pg, name: str) -> None:
+    if os.environ.get("SHOTS"):
+        await pg.screenshot(path=f"{os.environ['SHOTS']}/{name}.png")
+
+
+@check()
+async def page_writes_a_prompt_in_a_style(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await model(pg, SDXL)
+    same(await pg.eval_on_selector_all("#st-style optgroup", "e => e.map(g => [g.label, g.children.length])"), [["Starters", 8]], "the list")
+    await pg.fill("#f-extra", "a grey heron")
+    await pg.select_option("#st-style", STARTER)
+    same((await pg.input_value("#g-width"), await pg.input_value("#g-height"), await pg.input_value("#g-steps")), ("1216", "832", "25"), "size")
+    same((await text(pg)).startswith("a grey heron, medium-wide shot"), True, await text(pg))
+    same("posed" in await text(pg, "st-negative"), True, "negative")
+    same((await pg.is_visible("#neg-group"), await pg.is_visible("#preview-box"), await pg.is_visible("#f-pose")), (False, False, False), "hidden")
+    await shot(pg, "style-simple")
+    await pg.fill("#f-extra", "a white heron")                                       # the simple one follows
+    same((await text(pg)).startswith("a white heron, "), True, await text(pg))
+    # A dropdown replaces its part.
+    await pg.click("#mods-toggle")
+    await pg.select_option("#f-camera", "close-up shot")
+    same(("close-up shot" in await text(pg), "medium-wide" in await text(pg)), (True, False), await text(pg))
+    same(await pg.text_content("#mods-toggle"), "▾ Change parts of the style (1 set)", "the count")
+    await pg.wait_for_function("!document.getElementById('st-write').disabled")
+    await pg.click("#st-write")
+    await pg.wait_for_function("document.getElementById('st-prompt').value.startsWith('AI wrote of a white heron')")
+    same(("ai fault" in await text(pg, "st-negative"), "a white heron" in await text(pg, "st-negative")), (True, False), "its negative")
+    same(await pg.text_content("#st-note"), "", "note")
+    # Changed by hand, it stays when the subject changes, and the page says so.
+    await pg.fill("#st-prompt", "my own words about a heron")
+    await pg.fill("#st-negative", "")
+    await pg.fill("#f-extra", "a black heron")
+    same((await text(pg), await text(pg, "st-negative")), ("my own words about a heron", ""), "after a change")
+    same("have changed since" in await pg.text_content("#st-note"), True, await pg.text_content("#st-note"))
+    await shot(pg, "style-stale")
+    await pg.click("#top-gen-btn")
+    same(await sent_graph(pg, 1), {"positive": "my own words about a heron", "negative": "", "size": (1216, 832)}, "what was sent")
+    await pg.reload()
+    await loaded(pg)
+    await pg.wait_for_selector("#st-boxes:not(.hidden)")
+    same((await text(pg), await text(pg, "st-negative"), await pg.input_value("#st-style")), ("my own words about a heron", "", STARTER), "after a reload")
+    await pg.click("#st-simple")
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.wait_for_function("document.getElementById('st-prompt').value.startsWith('a black heron, close-up shot')")
+
+
+@check()
+async def page_waits_for_the_ai_only_if_wanted(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await model(pg, SDXL)
+    await pg.select_option("#st-style", STARTER)
+    await pg.wait_for_function("!document.getElementById('st-write').disabled")
+    await pg.click("#st-write")                                                     # no subject yet
+    await toast_says(pg, "Type a subject first")
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.fill("#f-extra", "SLOW otter one")
+    await pg.click("#st-write")
+    await pg.wait_for_selector("#st-stop:not(.hidden)")
+    await pg.click("#top-gen-btn")                                                  # the simple one can be used meanwhile
+    same((await sent_graph(pg, 1))["positive"].startswith("SLOW otter one, medium-wide"), True, "generated while writing")
+    await pg.wait_for_timeout(5500)                                                 # past a heartbeat of the stream
+    same(await pg.text_content("#st-write"), "Writing…", "still waiting")
+    await pg.click("#st-stop")
+    Comfy.released.add("otter one")
+    await pg.fill("#f-extra", "SLOW otter two")
+    await pg.click("#st-write")
+    await pg.wait_for_selector("#st-stop:not(.hidden)")
+    same((await text(pg)).startswith("SLOW otter two"), True, "the stopped one's answer was dropped")
+    await pg.fill("#st-prompt", "typed meanwhile")
+    Comfy.released.add("otter two")
+    await pg.wait_for_timeout(700)
+    same(await text(pg), "typed meanwhile", "an answer doesn't replace what was typed")
+    # An answer that can't be used gives the simple version, and says so.
+    await pg.click("#st-simple")
+    await pg.click(".wapyt-msg-btn-primary")
+    await pg.fill("#f-extra", "BAD otter")
+    await pg.click("#st-write")
+    await pg.wait_for_function("document.getElementById('st-note').textContent.includes('simple version')")
+    same((await text(pg)).startswith("BAD otter, "), True, await text(pg))
+
+
+@check()
+async def page_changes_style_with_the_model(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await model(pg, SDXL)
+    await pg.evaluate("s => S.saveStyle(s)", {**STYLE, "settings": {"width": 768, "height": 1344, "checkpoint": SDXL, "steps": 31, "cfg": 4.5}})
+    await pg.wait_for_selector("#st-style option[value=s1]", state="attached")
+    same(await pg.text_content("#st-style option[value=s1]"), "<b>Street</b>", "the name is text")
+    await pg.fill("#f-extra", "a heron")
+    await pg.select_option("#st-style", STARTER)
+    await model(pg, FLUX)                                                           # a starter has a version for it
+    same(await pg.input_value("#st-style"), "starter-street-documentary-flux", "the same look")
+    same((await text(pg)).startswith("Candid street documentary photograph, medium-wide shot"), True, await text(pg))
+    same((await pg.is_visible("#st-negative"), await pg.is_visible("#neg-group")), (False, False), "FLUX.1 reads no negative")
+    await pg.click("#top-gen-btn")
+    same((await sent_graph(pg, 1))["positive"], await text(pg), "sentences")
+    await model(pg, SDXL)
+    await pg.select_option("#st-style", "s1")                                       # made with this file: its numbers too
+    same([await pg.input_value("#" + i) for i in ("g-width", "g-height", "g-steps", "g-cfg")], ["768", "1344", "31", "4.5"], "settings")
+    await model(pg, SD15)
+    same((await pg.input_value("#st-style"), await pg.is_visible("#st-boxes")), ("", False), "none for it")
+    same("“<b>Street</b>” is for SDXL." in await pg.text_content("#st-offer"), True, await pg.text_content("#st-offer"))
+    await shot(pg, "style-offer")
+    await pg.click("#st-offer [data-act=copy]")
+    await toast_says(pg, "now has a version for SD 1.5")
+    same("street photograph, reworded" in await text(pg), True, await text(pg))
+    same(await pg.evaluate("async () => (await S.styles()).map(s => s.base).sort()"), ["SD 1.5", "SDXL"], "both are kept")
+    # Deleted elsewhere: the page goes on without it.
+    await pg.evaluate("async () => { for (const s of await S.styles()) await S.removeStyle(s.id); }")
+    await pg.wait_for_selector("#st-boxes", state="hidden")
+
+
+@check()
+async def page_reuses_a_style(ctx, url, server, place):
+    pg = await page(ctx, url)
+    await model(pg, SDXL)
+    await pg.evaluate("s => S.saveStyle(s)", STYLE)
+    await pg.wait_for_selector("#st-style option[value=s1]", state="attached")
+    await pg.fill("#neg-prompt", "my own negative", force=True) if await pg.is_visible("#neg-prompt") else await pg.evaluate(
+        "() => { const n = document.getElementById('neg-prompt'); n.value = 'my own negative'; n.dispatchEvent(new Event('input', {bubbles: true})); }")
+    await pg.fill("#f-extra", "a heron")
+    await pg.select_option("#st-style", "s1")
+    await pg.fill("#st-prompt", "a heron, my way")
+    await pg.click("#top-gen-btn")
+    first, = await saved(pg, 1)
+    await pg.select_option("#st-style", "")                                         # none: as it always was
+    same((await pg.is_visible("#neg-group"), await pg.input_value("#neg-prompt"), await pg.is_visible("#f-pose"), await pg.text_content("#prompt-label"),
+          await pg.text_content("#prompt-preview")), (True, "my own negative", True, "Prompt", "a heron"), "without a style")
+    await pg.click("#top-gen-btn")
+    sent = await sent_graph(pg, 2)
+    same((sent["positive"], sent["negative"]), ("a heron", "my own negative"), "sent without a style")
+
+    async def reuse() -> None:
+        await pg.click(f".output-card[data-file='{first}'] .item-menu-btn")
+        await pg.click("#item-menu [data-act=reuse]")
+    await pg.fill("#f-extra", "")
+    await reuse()
+    await pg.wait_for_selector("#st-boxes:not(.hidden)")
+    same((await pg.input_value("#st-style"), await text(pg, "f-extra"), await text(pg), "illustration" in await text(pg, "st-negative")),
+         ("s1", "a heron", "a heron, my way", True), "style, subject and texts")
+    await pg.evaluate("S.removeStyle('s1')")
+    await pg.wait_for_selector("#st-boxes", state="hidden")
+    await pg.fill("#f-extra", "")
+    await reuse()
+    await toast_says(pg, "Its style is no longer here")
+    same((await text(pg, "f-extra"), "illustration" in await pg.input_value("#neg-prompt")), ("a heron, my way", True), "its text")
+    # The other modes don't know styles.
+    await pg.select_option("#st-style", STARTER)
+    for tab_ in ("person", "refine", "edit"):
+        await pg.click(f".mode-tab[data-mode={tab_}]")
+        same((await pg.is_visible("#st-pick"), await pg.is_visible("#st-boxes"), await pg.is_visible("#preview-box"), await pg.is_visible("#f-pose")),
+             (False, False, True, True), tab_)
+    same(await pg.text_content("#prompt-label"), "Prompt", "label")
+    await pg.click(".mode-tab[data-mode=generate]")
+    same((await pg.is_visible("#st-boxes"), await pg.input_value("#st-style")), (True, STARTER), "back in Generate")
+
+
+@check(own=True)
+async def page_works_without_the_text_model(ctx, url, server, place):
+    await asyncio.to_thread(server.stop)
+    server.env["IGUANA_TEXT_URL"] = "http://127.0.0.1:1"
+    server.start()
+    pg = await page(ctx, url)
+    await model(pg, SDXL)
+    await pg.fill("#f-extra", "a heron")
+    await pg.select_option("#st-style", STARTER)
+    await pg.wait_for_function("document.getElementById('st-note').textContent.includes(\"The text model isn't running.\")")
+    same(await pg.is_disabled("#st-write"), True, "Write prompt")
+    await pg.click("#top-gen-btn")
+    same((await sent_graph(pg, 1))["positive"].startswith("a heron, medium-wide shot"), True, "it still generates")
 
 
 @check(both=True)

@@ -110,7 +110,7 @@ class Studio:
             return {"ok": False, "error": "add at least one reference photo"}
         if task == "pulid" and len(paths) > pulid.MAX_REFS:     # now, not when its turn comes
             return {"ok": False, "error": f"At most {pulid.MAX_REFS} reference photos."}
-        f = {"prompt": "", "negative": "", "checkpoint": "", "width": 1024, "height": 1024,
+        f = {"prompt": "", "negative": "", "negative_as_is": False, "checkpoint": "", "width": 1024, "height": 1024,
              "steps": 25, "cfg": 7.0, "seed": -1, "denoise": 0.75, "length": 81, "fps": 24,
              "shift": 8.0, "weight": 1.0, "start_at": 0.0, "end_at": 1.0, "loras": []}
         if not isinstance((fields or {}).get("loras", []), list):

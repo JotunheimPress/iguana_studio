@@ -117,7 +117,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 - Ticket: #54
 - Done 2026-12-30: pytest → 460 passed, 31 of them new (stand-in for KoboldCPP: good, wrapped, bad, slow, busy, down and off). Not yet tried on the real model: that is S-6.
 
-### [ ] S-4: Pick a style, type a subject, read the prompt
+### [x] S-4: Pick a style, type a subject, read the prompt
 - Files: `appcode/ui/styles.py` (new), `appcode/ui/sidebar.py`, `appcode/ui/panels.py`, `appcode/iguana.py`, `appcode/static/iguana.css`,
   `styles/starters.json` (new, one look for each type to start with), `appcode/bff/writer.py` (`starters()`), `Containerfile`, `tests/browser.py`
 - Values: in Generate, top to bottom: "Image style" (None, Yours, Starters), "Subject", "Write prompt", "Prompt" (editable), "Negative prompt" for the
@@ -129,6 +129,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   style deleted; None gives today's prompt byte for byte; Person and Refine are unchanged. Screenshots looked at.
 - Needs: S-2, S-3
 - Ticket: #55
+- Done 2026-12-30: tests/browser.py → all checks pass, 5 new ones for styles in the page; pytest 461 passed; screenshots looked at.
 
 ### [ ] S-5: Make, change and copy styles
 - Files: `appcode/ui/style_editor.py` (new), `appcode/ui/styles.py`, `appcode/static/iguana.css`, `tests/browser.py`
@@ -190,3 +191,9 @@ for each style; stopping the text model halfway; several prompts to choose from.
   Cost if wrong: the user changes two numbers. (Claude)
 - **D-21: Copying a style to another model type works without the AI too,** word for word, and says so. The words suit any type; only the
   template around them differs. Cost if wrong: none. (Claude)
+- **D-22: The starters are in `appcode/ui/starters.py`,** as data next to the dropdowns' (`ui/modifiers.py`), not in `styles/starters.json`. The page
+  has them without asking the server, and the Containerfile needs no change. All eight looks are there from S-4; S-6 judges them. Cost if wrong: none. (Claude)
+- **D-23: Writing is a stream with a heartbeat, not a plain call.** pytincture ends a plain call after 30 seconds on the server and 35 in the
+  page, and an answer may take minutes while a picture is drawn. Cost if wrong: none. (Claude)
+- **D-24: With a style, an empty negative is sent empty.** Without one, the server puts its default negative there, as before; with one, that
+  would break D-5. Cost if wrong: a user who empties the box gets a picture without any negative, as they asked. (Claude)

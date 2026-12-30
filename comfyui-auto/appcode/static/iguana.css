@@ -124,6 +124,35 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; }
 .saved-row button:hover:not(:disabled) { border-color: var(--accent); }
 .saved-row button:disabled { opacity: .4; cursor: default; }
 
+/* image styles: the rail's boxes stop being pinned, they would fill it */
+.styled .prompt-sticky { position: static; }
+#st-pick { margin-bottom: 14px; }
+#st-pick .saved-row { margin: 0; }
+.st-offer { margin-top: 6px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.st-row { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.st-write {
+  flex: 1; font-size: 12px; font-weight: 600; padding: 7px 10px; cursor: pointer; color: #fff;
+  background: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius);
+}
+.st-write:hover:not(:disabled) { filter: brightness(1.1); }
+.st-write:disabled { background: var(--surface2); border-color: var(--border); color: var(--muted); cursor: default; }
+.st-link {
+  background: none; border: 0; padding: 0; font: inherit; font-size: 11px; letter-spacing: 0; text-transform: none;
+  color: var(--accent2); cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+}
+.st-note { font-size: 11px; line-height: 1.5; color: var(--muted); margin-top: 6px; }
+.st-note:empty { display: none; }
+#st-boxes .section-label { margin-top: 12px; }
+.st-prompt { min-height: 130px; }
+.st-negative { min-height: 58px; }
+.styled #f-extra { min-height: 60px; height: 76px; }
+.mods-toggle {
+  width: 100%; margin-top: 14px; padding: 7px 8px; text-align: left; font-size: 12px; cursor: pointer;
+  background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.mods-toggle:hover { border-color: var(--accent); }
+.styled:not(.mods-open) #mods { display: none; }
+
 /* ── mode tabs ── */
 .mode-tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--surface); padding: 0 16px; }
 .mode-tab {

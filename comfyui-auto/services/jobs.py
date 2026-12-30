@@ -422,11 +422,12 @@ def forget(job_ids: list[str]) -> None:
 
 
 def params_for(task: str, f: dict) -> dict:
-    """Builder kwargs for a task from the form fields (shared by both pages)."""
+    """Builder kwargs for a task from the form fields (shared by both pages). An empty negative means
+    the default one, except with `negative_as_is`: an image style's box, sent as it stands."""
     if task == "text2img":
         params = dict(
             prompt=f['prompt'],
-            negative_prompt=f['negative'] or text2img.DEFAULT_NEGATIVE,
+            negative_prompt=f['negative'] or ("" if f.get('negative_as_is') else text2img.DEFAULT_NEGATIVE),
             checkpoint=f['checkpoint'],
             width=f['width'], height=f['height'], steps=f['steps'], cfg=f['cfg'], seed=f['seed'],
             loras=f['loras'],

@@ -146,3 +146,17 @@ def test_check_cleans_and_is_stable():
     for bad in (None, [], {}, {**s, "v": 2}, {**s, "schema": "npc_maker.portrait_template"}):
         with pytest.raises(sd.StyleError):
             sd.check(bad)
+
+
+def test_starters():
+    from ui.starters import FOR, LOOKS, starters
+    from workflows.defaults import base_of
+
+    all_ = starters()
+    assert len(all_) == len({s["id"] for s in all_}) == len(FOR) * len(LOOKS) == 32
+    for s in all_:
+        got = sd.compile(SUBJECT, s)
+        assert "fisherman" in got["positive"] and s["medium"].split(",")[0].lower() in got["positive"].lower()
+        # What a look keeps out is not something it asks for itself.
+        assert set(sd.split_terms(s["negative"])) <= set(sd.split_terms(got["negative"])), s["id"]
+    assert base_of("x") == "SD 1.5" and "SD 1.5" not in FOR                       # D-13

@@ -487,7 +487,8 @@ body.iv-lock { overflow: hidden; }
   .ig-app.drawer .ig-veil { display: block; position: fixed; inset: 0; z-index: 29; background: rgba(0,0,0,.6); }
   .ig-burger { display: inline-flex !important; }
   .ig-top { padding: 10px 12px; gap: 8px; }
-  #free-btn { display: none; }
+  #free-btn { padding: 9px; }
+  #free-btn span { display: none; }
   .ig-make { display: block; overflow-y: auto; }
   .ig-form { width: auto; padding: 14px 14px 0; border: 0; overflow: visible; }
   .output-area { overflow: visible; min-height: 240px; padding: 14px; }
@@ -505,4 +506,5 @@ body.iv-lock { overflow: hidden; }
   .se-numbers { grid-template-columns: 1fr 1fr; }
   :root { --gtile: 150px; --gthumb: 150px; --gitem-h: 168px; --ggap: 12px; }
 }
-@media (max-width: 520px) { .se-grid { grid-template-columns: 1fr; } .ig-app :is(select, textarea, input), .ig-modal :is(select, textarea, input) { font-size: 16px; } }
+@media (max-width: 520px) { .se-grid { grid-template-columns: 1fr; } .ig-app :is(select, textarea, input[type=number], input[type=text]),
+  .ig-modal :is(select, textarea, input[type=number], input[type=text]) { font-size: 16px; } }

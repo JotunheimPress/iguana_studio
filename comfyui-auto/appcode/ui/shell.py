@@ -42,7 +42,8 @@ def shell_html(notice: str, make: str, styles: str, gallery: str) -> str:
         '<button type="button" class="ig-ibtn ig-burger" id="ig-burger" title="Menu" aria-label="Menu"><i class="mdi mdi-menu"></i></button>'
         '<span class="ig-status"><span class="status-dot" id="status-dot"></span>'
         '<span class="status-label" id="status-label">Connecting…</span></span>'
-        '<button type="button" class="ig-btn small ghost" id="free-btn" hidden title="Unload ComfyUI\'s models from the GPU">Free memory</button>'
+        '<button type="button" class="ig-btn small ghost" id="free-btn" hidden title="Unload ComfyUI\'s models from the GPU" '
+        'aria-label="Free memory"><i class="mdi mdi-memory"></i><span>Free memory</span></button>'
         '<span class="ig-spacer"></span><button type="button" class="ig-btn primary" id="top-gen-btn">Generate</button></header>'
         + notice +
         f'<section class="ig-make" id="workspace" data-view="make">{make}</section>'

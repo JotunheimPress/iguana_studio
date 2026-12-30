@@ -556,7 +556,7 @@ async def page(ctx, url: str, before: str = "", place: str = "browser", legacy: 
 
 
 async def loaded(pg) -> None:
-    await pg.wait_for_function("document.querySelectorAll('#g-checkpoint option').length > 0 && window.iguanaStore"
+    await pg.wait_for_function("document.querySelector('#g-checkpoint option:not([value=\"\"])') && window.iguanaStore"
                                " && !/loading/.test(document.getElementById('gallery-count').textContent)"
                                " && /connected/.test(document.getElementById('status-label').textContent)", timeout=45_000)
     await pg.evaluate("window.S = window.iguanaStore; window.names = async () => (await S.items()).map(i => i.name); 0")
@@ -1577,7 +1577,14 @@ async def page_has_a_styles_screen(ctx, url, server, place):
     await shot(pg, "style-window-own")
     await pg.click("[data-sg-edit]")
     same(await pg.input_value("#se-name"), STYLE["name"], "its editor")
-    await pg.click("#se [data-se=close]")
+    size = await pg.input_value("#g-width")
+    await pg.fill("#se-width", "512")
+    await pg.click("#se-save")
+    await toast_says(pg, "Saved “")
+    same((await pg.input_value("#st-style"), await pg.input_value("#g-width")), ("", size), "Generate keeps what it had")
+    await pg.reload()
+    await loaded(pg)
+    await pg.wait_for_selector(".ig-pill.on[data-sg-type=SDXL]")       # the models come after the screen
     await pg.click("[data-sg=ai]")
     await until(pg, "async () => { const i = document.querySelector('.sg-pairs img'); return i?.complete && i.naturalWidth > 300; }")
     await pg.wait_for_timeout(300)
@@ -1633,6 +1640,8 @@ async def page_has_screens(ctx, url, server, place):
     await pg.click("#ig-burger")
     await pg.click("[data-screen=generate]")
     await pg.wait_for_selector("#f-extra")
+    same((await pg.is_visible("#free-btn"), await pg.evaluate("getComputedStyle(document.getElementById('f-extra')).fontSize")),
+         (True, "16px"), "Free memory, and a field a phone doesn't zoom to")
     same(await pg.evaluate("document.documentElement.scrollWidth <= 390 && document.getElementById('workspace').scrollWidth <= 390"), True, "fits a phone")
     await pg.wait_for_timeout(400)
     await shot(pg, "phone")

@@ -157,6 +157,7 @@ class StylesScreen:
         self.styles, self.panels = styles, panels
         self.on_use = on_use                     # to Generate, once a style is picked
         self.base = ""                           # the model type shown
+        self.chosen = False                      # by the user; until then it follows the picked model
         self.modal: Modal | None = None
         self.shown = False
 
@@ -166,7 +167,7 @@ class StylesScreen:
 
     def show(self, on: bool) -> None:
         if on and not self.shown:
-            self.base = self.styles.base()
+            self.chosen = False
         self.shown = on
         self.render()
         if not on and self.modal:
@@ -177,6 +178,8 @@ class StylesScreen:
             return
         own = self.styles.mine.values()
         types = [b for b in TYPES if b in FOR or b == self.styles.base() or any(s["base"] == b for s in own)]
+        if not self.chosen and self.styles.base():
+            self.base = self.styles.base()
         if self.base not in types:
             self.base = types[0]
         by_id("sg-types").innerHTML = "".join(
@@ -203,7 +206,7 @@ class StylesScreen:
         elif act == "ai":
             self.modal = Modal(_ai_window(), "What the AI adds", "wide")
         elif hit("data-sg-type"):
-            self.base = hit("data-sg-type")
+            self.base, self.chosen = hit("data-sg-type"), True
             self.render()
         elif hit("data-sg-use"):
             spawn(self.use(hit("data-sg-use")), "use style")
@@ -220,7 +223,7 @@ class StylesScreen:
     def _in_window(self, ev, look: str) -> None:
         kind, use, edit = (ev.target.closest(f"[data-sg-{n}]") for n in ("type", "use", "edit"))
         if kind:                                 # the same look for another model type, in the same window
-            self.base = str(kind.getAttribute("data-sg-type"))
+            self.base, self.chosen = str(kind.getAttribute("data-sg-type")), True
             self.render()
             self.modal.panel.innerHTML = _window(self.styles.find(starter_id(look, self.base)), True)
         elif use:
@@ -234,6 +237,9 @@ class StylesScreen:
     async def use(self, style_id: str) -> None:
         style, note = self.styles.find(style_id), ""
         if not style:
+            return
+        if not self.styles.base():
+            await message.alert("The models aren't here yet. Is ComfyUI running? The top bar says.", title=style["name"])
             return
         if style["base"] != self.styles.base():
             name = self.panels.pick_type(style["base"])

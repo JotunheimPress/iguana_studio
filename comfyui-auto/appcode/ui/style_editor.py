@@ -305,10 +305,13 @@ class StyleEditor:
         except StoreError as exc:
             self._error(f"Could not save the style: {exc}")
             return
+        picked = self.styles.style
+        use = self.draft or bool(picked) and picked["id"] == style["id"]     # else Generate keeps what it has
         self._shut()
         await self.styles.load()
         if style["base"] == self.styles.base():
-            self.styles.pick(self.styles.find(style["id"]))
+            if use:
+                self.styles.pick(self.styles.find(style["id"]))
             toast(f"Saved “{style['name']}”.")
         else:
             toast(f"Saved “{style['name']}”. It is in the list when a {style['base']} model is picked.", timeout_ms=7000)

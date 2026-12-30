@@ -48,6 +48,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   then the simple version is used and the page says so. It names no artist you didn't name, and adds nothing sexual you didn't write;
   it writes nothing sexual about anyone who is or may be under 18, whatever is asked. The first three are checked or asked
   for in the instructions; code can't prove the last two, so you still read the prompt. (Claude)
+  **Removed 2026-12-30 at the user's request**, but for the sexual-content checks (D-19): the AI may stray and may name artists.
 - **D-10: Changing to another model type keeps the look where it can:** a starter becomes the same starter for that type. With one of
   your own, the style is put to "None", and the page offers to copy it to that type. (Claude)
 - **D-11: A picture remembers its style, subject and final text,** so Reuse settings puts all three back, and the negative. If the style is gone, the

@@ -64,8 +64,6 @@ The old `venv/` (Python 3.12) only ran the classic page and can be deleted.
 | `IGUANA_HOST` | `0.0.0.0` in the container, `127.0.0.1` on the host | Bind address. The container is published on **all interfaces** with no login: Iguana is a local tool for whoever installs it, so any device on the LAN opens `http://<host>.local:7862`. |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Host names the GUI answers to besides loopback; anything else gets 400. This blocks DNS rebinding (a web page pointing its own name at this machine to drive the GUI from the user's browser). `run-podman.sh` sets it to `<host>`, `<host>.local`, `iguana` and the machine's IPv4 addresses, plus any names you export in `IGUANA_ALLOWED_HOSTS`. A new LAN address needs a re-run. No wildcards. |
 | `JOTUNHEIM_USER_ROOT` | `/root/jotunheimPress` (the mount); `~/jotunheimPress` on the host | The user data root; the old gallery, and what `run.py` saves, is `<root>/iguana_studio/gallery/`. Unset in a container: `outputs/`, as before |
-| `IGUANA_STALL_SECONDS` | `600` | How long a running job may go without a step or a new phase before it is stopped (see [Jobs that hang](#jobs-that-hang)). `0` turns it off. |
-| `IGUANA_QUEUE_LIMIT` | `10` | Unfinished jobs one person can have. `0` turns it off. |
 | `IGUANA_TEXT_URL` | `http://koboldcpp:5001` | KoboldCPP, for `services/writer.py`. Empty turns writing with AI off. |
 | `IGUANA_STREAM_BUDGET` | `240` | Seconds a progress stream runs before it hands over to a fresh one (pytincture caps streams at 300 s). |
 
@@ -119,13 +117,8 @@ comfyui-auto/
 ## Jobs that hang
 
 A job can hang the graphics card: no step, no error, no end, and every other app on the card waits or
-fails with it. Two limits end that, and both now cancel the job in ComfyUI (`jobs._give_up`); before
-2026-12-28 Iguana only stopped waiting, and the job kept the card.
-- **No progress for `IGUANA_STALL_SECONDS`** (10 min) since ComfyUI's last message about the job
-  (`client.Stalled`). The clock starts when ComfyUI starts the job, so waiting in its queue doesn't
-  count. Only the websocket can tell: a job followed by polling has just the limit below.
-- **The whole job's time**: 30 min for a video, 10 min for the rest, from when ComfyUI starts it. Time behind other
-  apps' jobs doesn't count (until 2026-12-30 it did, and a job could be stopped without having run).
+fails with it. **Nothing stops it by itself**: Iguana has no limit on a job's time, its silence, or how many jobs a
+person adds, by the user's decision of 2026-12-30. Don't add one back. Someone presses Cancel.
 
 A job ComfyUI no longer has (it restarted) ends after three looks that find nothing (`client.Lost`).
 A ComfyUI that accepts connections and answers nothing for 10 minutes ends a job that waits there too
@@ -224,8 +217,9 @@ kept where the browser runs; the server has no gallery.
   `join_negative()`. The server imports it too, as `appcode.ui.style_doc`: nothing in it may need a browser.
 - **`ui/styles.py`** owns the boxes. Each text is `simple` (follows every change), `ai` or `you` (stays). **What the boxes
   show is what is sent**, hence `negative_as_is`: without it an empty negative becomes `DEFAULT_NEGATIVE`.
-- **`services/writer.py`** never trusts an answer: the subject's words must be in it, artists' names go, sexual words the user didn't
-  write and any mix with words for someone under 18 are refused. No text of the user's is logged.
+- **`services/writer.py`** lets the model write as it likes, by the user's decision of 2026-12-30 (before, artists' names
+  and answers without the subject's words were dropped; don't add that back). What is refused: sexual words the user didn't write,
+  and any mix of them with words for someone under 18. No text of the user's is logged.
 - **`bff/writer.py` streams with a heartbeat**, because pytincture ends a plain call after 30 s (35 s in the page).
 - **The user's styles** are in their own IndexedDB `iguana_styles` or `iguana-data/styles.json`. The gallery's database stays at
   version 1, so an older Iguana can still open it. Read them through JSON: Pyodide gives `JsNull` for a null, not None.

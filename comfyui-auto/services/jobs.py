@@ -25,19 +25,6 @@ from workflows import text2img, img2img, video, pulid, kontext, scratch
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# A 121-frame WAN clip runs well past the 600 s client default, and a job that finished
-# but got reported as a timeout is the worst of both outcomes — it burned the GPU time and
-# threw the result away. Video tasks get their own budget.
-VIDEO_TIMEOUT = 1800
-VIDEO_TASKS = {"img2vid", "video"}
-
-# A job that hangs the graphics card says nothing more and never ends, and every app on the card waits
-# or fails with it (2026-12-28: 33 minutes, until someone cancelled it by hand). A whole video of the usual size takes
-# about 4 minutes, so this long without a step or a new phase means it isn't coming. 0 turns it off.
-STALL_SECONDS = float(os.environ.get("IGUANA_STALL_SECONDS") or 600)
-
-# Unfinished jobs one person may have at a time. 0 turns it off.
-LIMIT = int(os.environ.get("IGUANA_QUEUE_LIMIT") or 10)
 COMFY_CHECK_SECONDS = 5                   # how often a queue held up by ComfyUI being down looks again
 WAIT_SECONDS = held.HOLD_SECONDS          # a job found at start-up that is older than this is not run
 
@@ -125,13 +112,11 @@ def _run(entry: dict) -> None:
                 job["step_t0"] = (time.time(), int(value))
             job["progress"] = {"value": int(value), "max": int(maximum)}
 
-        timeout = VIDEO_TIMEOUT if task in VIDEO_TASKS else 600
-        paths = client.run_workflow(workflow, save_dir=held.open_folder(job_id), timeout=timeout,
+        paths = client.run_workflow(workflow, save_dir=held.open_folder(job_id),
                                     on_progress=on_progress, on_queued=on_queued,
                                     should_stop=lambda: bool(job.get("cancel")),
                                     rename=held.namer(task),
-                                    discard=lambda item: leftovers.discard(item, job_id),
-                                    stall=STALL_SECONDS)
+                                    discard=lambda item: leftovers.discard(item, job_id))
         # Held for the page that asked, until it has saved them (services/held.py).
         job.update(files=held.finish(job_id, paths, record), meta=record)
         _end(job, "done")
@@ -141,8 +126,8 @@ def _run(entry: dict) -> None:
         # run can also surface as a failed workflow.
         if job.get("cancel") or isinstance(e, client.Cancelled):
             _end(job, "cancelled", phase="cancelled", progress=None)
-        elif isinstance(e, TimeoutError):
-            _end(job, "error", message=_give_up(job, e))
+        elif isinstance(e, client.Stalled):
+            _end(job, "error", message=_give_up(job))
         else:
             _end(job, "error", message=str(e))
     finally:
@@ -156,19 +141,15 @@ def _end(job: dict, status: str, **more) -> None:
     job["status"] = status                              # last: a reader sees it with the rest
 
 
-def _give_up(job: dict, why: TimeoutError) -> str:
-    """Nobody waits for this job any more: ComfyUI must let go of it too, or it keeps the
-    graphics card from everyone else. Returns what the page says."""
-    stalled = isinstance(why, client.Stalled)
-    job["gave_up"] = "no progress" if stalled else "took too long"
-    said = (f"No progress for {STALL_SECONDS / 60:.0f} minutes, so this job was stopped. Try a smaller size, fewer "
-            "frames or fewer steps." if stalled else "This job took too long and was stopped.")
+def _give_up(job: dict) -> str:
+    """ComfyUI answers nothing. Take the job back from it in case it wakes up. Returns what the page says."""
+    job["gave_up"] = "no answer"
+    said = f"ComfyUI has not answered for {client.SILENT_SECONDS // 60} minutes, so this job was given up."
     try:
         if job.get("prompt_id"):
             client.cancel(job["prompt_id"])
     except Exception as e:                              # noqa: BLE001
-        return (said.replace("was stopped", "was given up")
-                + f" ComfyUI did not take the cancel and may still be working on it: {e}")
+        return f"{said} It did not take the cancel and may still be working on it: {e}"
     return said
 
 
@@ -176,10 +157,6 @@ JOBS: dict[str, dict] = {}
 FINISHED = ("done", "error", "cancelled")
 # What the page is never sent.
 PRIVATE = ("step_t0", "prompt_id", "cancel", "gave_up", "person", "browser", "ended")
-
-
-class QueueFull(Exception):
-    """This person has LIMIT unfinished jobs already."""
 
 
 class _Line:
@@ -236,20 +213,11 @@ def _keep(job_id: str, task: str, params: dict, images: list[Path] | None = None
 
 def start(job_id: str, task: str, params: dict, images: list[Path] | None = None, record: Optional[dict] = None,
           by: str = "", person: str = "", browser: str = "") -> None:
-    """Add a job to the line. Raises QueueFull, or OSError when it can't be written down; the job
-    is then forgotten.
+    """Add a job to the line. Raises OSError when it can't be written down; the job is then forgotten.
 
     `images` are moved. `record` (services.meta) is held with the outputs when the job finishes.
     `by` is who asked (services.who), for the job log only; `person` is who takes turns, and
     `browser` whose page shows the job."""
-    with LINE.lock:
-        # Counted from here on, so that two requests at once can't both take the last place.
-        mine = sum(1 for j in list(JOBS.values()) if j["person"] == person and j["status"] not in FINISHED
-                   and j is not JOBS[job_id])
-        if LIMIT and mine >= LIMIT:
-            del JOBS[job_id]
-            raise QueueFull()
-        JOBS[job_id]["person"] = person
     try:
         entry = _keep(job_id, task, params, images, record, by, person, browser)
     except BaseException:
@@ -440,7 +408,7 @@ def params_for(task: str, f: dict) -> dict:
             denoise=f['denoise'], steps=f['steps'], cfg=f['cfg'], seed=f['seed'],
             loras=f['loras'],
         )
-    elif task in VIDEO_TASKS:
+    elif task in ("img2vid", "video"):
         # img2vid and video take identical params — the only difference is the source
         # image, which rides the same upload path as img2img and is applied by the
         # dispatcher, not here.

@@ -117,30 +117,9 @@ def test_a_cancel_as_the_job_gets_its_turn_is_not_lost(comfy):
     assert kept() == []
 
 
-def test_the_limit_holds_for_two_requests_at_once(comfy, monkeypatch):
-    monkeypatch.setattr(jobs, "LIMIT", 3)
-    said, go = [], threading.Barrier(8)
-
-    def ask(n):
-        go.wait()
-        try:
-            said.append(add(f"a{n}"))
-        except jobs.QueueFull:
-            said.append(None)
-    threads = [threading.Thread(target=ask, args=(n,)) for n in range(8)]
-    [t.start() for t in threads]
-    [t.join() for t in threads]
-    assert len([s for s in said if s]) == 3 and len(kept()) == 3
-    other = add("b1", "B")                               # someone else's limit is their own
-    jobs.cancel(next(s for s in said if s))
-    until(lambda: sum(status(s) in jobs.FINISHED for s in said if s) == 1, "room")
-    assert add("a9") and other
-
-
-def test_no_limit(comfy, monkeypatch):
-    monkeypatch.setattr(jobs, "LIMIT", 0)
+def test_a_person_may_have_any_number_of_jobs(comfy):
     comfy.quick = True
-    assert len({add(f"a{n}") for n in range(12)}) == 12
+    assert len({add(f"a{n}") for n in range(30)}) == 30
 
 
 def test_the_queue_waits_for_comfyui(comfy):
@@ -155,7 +134,7 @@ def test_the_queue_waits_for_comfyui(comfy):
 
 @pytest.mark.parametrize("error, said", [
     (RuntimeError("bad graph"), "bad graph"), (client.Lost(), "ComfyUI no longer has this job"),
-    (client.Stalled("x"), "No progress for 10 minutes")])
+    (client.Stalled("x"), "ComfyUI has not answered for 10 minutes")])
 def test_a_job_that_fails_does_not_hold_up_the_next(comfy, error, said):
     comfy.fail["a1"], comfy.quick = error, True
     a, b = add("a1"), add("a2")
@@ -324,24 +303,17 @@ def test_the_stream_hands_over_before_pytincture_cuts_it(comfy, studio, monkeypa
     assert [e["type"] for e in watched(studio, ONE)] == ["state", "continue"]
 
 
-def test_the_limit_is_said(comfy, studio):
-    for n in range(jobs.LIMIT):
-        assert studio.add(f"a{n}")["ok"]
-    r = studio.add("more")
-    assert r == {"ok": False, "error": "You have 10 jobs in the queue already. Wait for one to finish, or cancel one."}
-    assert studio.add("b1", TWO)["ok"]
-
-
-def test_a_signed_in_person_is_one_in_every_browser(comfy, studio, monkeypatch):
+def test_a_signed_in_person_is_one_in_every_browser(comfy, studio):
     from services import who
 
-    monkeypatch.setattr(jobs, "LIMIT", 2)
     token = who._who.set("wren")
     try:
-        assert [studio.add("a", b)["ok"] for b in (ONE, TWO, TWO)] == [True, True, False]
+        signed_in = [studio.add("a", b)["job_id"] for b in (ONE, TWO)]
     finally:
         who._who.reset(token)
-    assert studio.add("a", ONE)["ok"]                    # the same browser, not signed in
+    not_signed_in = studio.add("a", ONE)["job_id"]       # the same browser
+    people = [jobs.JOBS[j]["person"] for j in (*signed_in, not_signed_in)]
+    assert people[0] == people[1] != people[2]
 
 
 @pytest.mark.parametrize("old", ["", None, "nope", 7])

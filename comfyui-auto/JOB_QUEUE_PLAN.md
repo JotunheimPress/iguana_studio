@@ -35,6 +35,7 @@ counts against a job's own time limit, so it can be stopped without ever having 
 - **D-3: Waiting jobs survive a restart; the one that was running does not run again.** It ends with an
   error saying so. A job that hung the card can't hang it again by itself. (user)
 - **D-4: At most 10 unfinished jobs per person.** `IGUANA_QUEUE_LIMIT` changes it, 0 means no limit. (user)
+  **Removed 2026-12-30 at the user's request, with the time and no-progress limits (D-7).**
 - **D-5: A person is the sign-in name, or else the browser.** The page makes a random id, kept in
   `localStorage` `iguana.browser`, and sends it with each job. `services/who.py` says nothing may be
   decided by the name, since someone on the local network can fake it. This is the one exception: faking it

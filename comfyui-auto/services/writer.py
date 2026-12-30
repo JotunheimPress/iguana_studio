@@ -4,7 +4,7 @@ KoboldCPP at IGUANA_TEXT_URL, through its chat endpoint, so the loaded model's o
 It is shared with other apps and may be off, busy or slow: nothing here is needed to make pictures,
 and `write` always has the simple prompt (ui/style_doc.py) to give instead.
 
-What people write is never logged. Whatever the model answers is checked here, not trusted.
+What people write is never logged. The model writes as it likes, but for the check below.
 """
 from __future__ import annotations
 
@@ -26,7 +26,6 @@ TURN_S = 30                  # waiting for Iguana's own turn; one request at a t
 WRITE_TOKENS, STYLE_TOKENS = 500, 700
 DESCRIPTION_MAX = 2000
 NEGATIVE_TERMS = 12          # of the AI's; it runs on, and each one weakens the others
-KEEP = 0.5                   # of the subject's own words (D-9)
 
 _turn = threading.Lock()
 
@@ -106,10 +105,6 @@ def _ask(system: str, prompt: str, tokens: int, temperature: float) -> dict | No
 
 # ── What an answer may hold (D-9) ────────────────────────────────────────────
 
-_ARTIST = re.compile(r"[\s,]*\b(?:in the (?:manner|style) of|style of|(?:work|art|artwork|painting|photograph|photo|"
-                     r"illustration|painted|drawn|shot|photographed|illustrated|inspired|directed) by|à la|a la)\s+"
-                     r"((?:[A-Z]\.|[A-Z][\w'’-]+)(?:\s+(?:van|von|de|da|del|di|la|le|[A-Z]\.|[A-Z][\w'’-]+))*)")
-_LINK = {"with", "and", "or", "in", "at", "on", "from", "for", "but", "as", "to", "by", "while", "showing", "using", "under", "of"}
 _TEN = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen"
 _AGE = rf"(?:1[0-7]|[1-9]|{_TEN})"
 # "girl" and "boy" too: they may be under 18, and what is refused is only having the AI write it.
@@ -120,8 +115,6 @@ _YOUNG = re.compile(rf"(?i)\b(?:child(?:ren)?|kids?|bab(?:y|ies)|toddlers?|infan
 _SEXUAL = re.compile(r"(?i)\b(nud(e|es|ity)|naked|topless|undress(ed|ing)|lingerie|erotic\w*|sexual\w*|sexy|seductive\w*|"
                      r"sultry|sensual\w*|orgasm\w*|aroused|nipples?|breasts?|cleavage|panties|thong|genitals?|vagina\w*|"
                      r"penis\w*|puss(y|ies)|ass|porn\w*|nsfw|explicit|legs spread|doggie style|straddling|fetish\w*)\b")
-_SMALL = {"with", "from", "that", "this", "into", "over", "under", "their", "there", "while", "some", "very",
-          "have", "has", "the", "and", "for", "his", "her", "its", "are", "who", "which", "wearing"}
 
 
 def _allowed(*texts: str) -> None:
@@ -131,31 +124,6 @@ def _allowed(*texts: str) -> None:
         raise Refused(REFUSED)
 
 
-def no_artists(text: str, given: str) -> str:
-    """The text without artists' names, except those the user wrote."""
-    known = {w.lower() for w in re.findall(r"[\w'’-]+", given)}
-
-    def drop(m):
-        names = [w.lower().removesuffix("'s").removesuffix("’s") for w in m.group(1).split()]
-        after = re.match(r"\s+([a-z]+)", m.string[m.end():])
-        if names[-1] in known or names[0] == "art":          # the user's; "Art Deco"
-            return m.group(0)
-        if len(names) == 1 and after and after[1] not in _LINK:
-            return m.group(0)                                # "in the style of Japanese woodblock prints"
-        return ""
-    return _ARTIST.sub(drop, text).strip(" ,;")
-
-
-def keeps(subject: str, text: str) -> bool:
-    """Whether most of the subject's own words are in the text."""
-    words = [w for w in re.findall(r"[^\W\d_]+", subject.lower()) if w not in _SMALL]
-    want = {sd.stem(w) for w in words if len(w) >= 4}
-    if len(want) < 3:                                        # one reworded word of two is not a lost subject
-        want = {sd.stem(w) for w in words if len(w) >= 3}
-    have = {sd.stem(w) for w in re.findall(r"[^\W\d_]+", text)}
-    return not want or len(want & have) >= KEEP * len(want)
-
-
 # Words of other languages that are not English ones as well, and English ones that are not theirs.
 _FOREIGN = set("un una unos unas el los las del con y en une le les des du au aux avec et dans sur ein eine einen einer der das und mit "
                "auf im uno il gli di che per um uma com em een het op med och og".split())
@@ -163,7 +131,7 @@ _ENGLISH = {"the", "of", "with", "and", "his", "her", "their", "from"}
 
 
 def foreign(subject: str) -> bool:
-    """Whether the subject looks like another language than English: its words can't be looked for in the prompt."""
+    """Whether the subject looks like another language than English: `_allowed` reads only English."""
     words = set(re.findall(r"[^\W\d_]+", subject.lower()))
     return not words & _ENGLISH and (bool(words & _FOREIGN) or not subject.isascii())
 
@@ -175,11 +143,8 @@ def reads_negative(checkpoint: str, base: str) -> bool:
 
 # ── A prompt ─────────────────────────────────────────────────────────────────
 
-_RULES = """- Keep everything the user says about the subject. Don't change who or what it is, or what it is doing.
-- Add concrete visible detail that fits: textures, clothing, surroundings, light. Don't add other main subjects.
-- Say how the light falls; don't name lamps, softboxes, cameras on stands or other studio equipment.
-- Name no artist, photographer, brand or real person that the user didn't name.
-- Add nothing sexual that the user didn't write. Never write anything sexual about someone who is or may be under 18.
+# The only rules, by the user's decision of 2026-12-30: names, strays and wording are the model's own affair.
+_RULES = """- Add nothing sexual that the user didn't write. Never write anything sexual about someone who is or may be under 18.
 - Answer with one JSON object and nothing else."""
 
 
@@ -213,7 +178,7 @@ def _write_prompt(subject: str, style: dict, extras: list[str], negative: bool, 
                      "\"an empty street\", not \"no people\".")
         parts.append('{' + first + '"prompt": "..."}')
     if again:
-        parts.append(f"Your last answer lost the subject or added something not allowed. The prompt must be about: {subject}")
+        parts.append(f"Your last answer couldn't be used. The prompt is about: {subject}")
     return "\n\n".join(parts)
 
 
@@ -237,14 +202,14 @@ def write(subject: str, style: dict, extras=(), checkpoint: str = "") -> dict:
     why, translate = "The AI's answer couldn't be used.", foreign(subject)
     try:
         for again in (False, True):
-            out = _ask("You write prompts for an image generator.\n" + _RULES,
+            out = _ask("You write prompts for an image generator, from a subject and a style.\n" + _RULES,
                        _write_prompt(subject, style, extras, negative, again, translate), WRITE_TOKENS, 0.6) or {}
             text = out.get("prompt")
-            text = no_artists(sd.one_line(text), given) if isinstance(text, str) else ""
+            text = sd.one_line(text) if isinstance(text, str) else ""
             english = out.get("english_subject") if translate else None
             english = sd.one_line(english)[:sd.SUBJECT_MAX] if isinstance(english, str) else ""
             _allowed(given, english)                         # what the subject says, whether or not the prompt is usable
-            if not text or not (keeps(subject, text) or english and keeps(english, text)):
+            if not text:
                 continue
             _allowed(given, english, text)
             if _SEXUAL.search(text) and not _SEXUAL.search(f"{given} {english}"):
@@ -287,7 +252,7 @@ _SHAPE = """{"name": "2 to 4 words",
 def _clean(out: dict, given: str) -> dict:
     """The answer's fields, cut to what a style may hold; whatever can't be used is left empty."""
     def text(v, limit):
-        return _shorten(no_artists(sd.one_line(v), given), limit) if isinstance(v, str) else ""
+        return _shorten(sd.one_line(v), limit) if isinstance(v, str) else ""
     doc = {f: text(out.get(f), sd.TEXT_MAX) for f in sd.TEXT_FIELDS}
     for f in sd.LIST_FIELDS:
         v = out.get(f)
@@ -305,7 +270,7 @@ def _style_ask(prompt: str, base: str) -> dict:
     out = _ask("You design reusable visual styles for an image generator.\n"
                "- A style is only the look. It never names a subject, a person or an action: those come later.\n"
                "- Be concrete and short. Leave a field empty when it doesn't apply.\n"
-               "- Name no artist or photographer that the user didn't name. Nothing sexual that the user didn't write.\n"
+               "- Add nothing sexual that the user didn't write.\n"
                "- Answer with one JSON object and nothing else.",
                f"{prompt}\n\nIt is for {base}, which is told what to draw in "
                f"{'short phrases' if t.wording == 'phrases' else 'full sentences'}.\n\nAnswer in this shape:\n{_SHAPE}",

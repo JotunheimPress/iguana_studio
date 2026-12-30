@@ -31,8 +31,8 @@ Good to know:
   place of the style's shot. Expression, eyes, outfit, pose and focus are added to the subject.
 - **The size always comes with the style.** Steps and CFG only do if the style was made with the very model file you use.
 - **Another type of model:** a starter changes to its version for that type. For a style of yours, Iguana offers to copy it.
-- **Read the prompt before you generate.** The AI is told to keep to your subject, name no artists you didn't name and add
-  nothing sexual you didn't write. It writes nothing sexual about anyone who is or may be under 18. The checks behind that aren't perfect.
+- **Read the prompt before you generate.** The AI writes freely: it may stray from your subject or name an artist. It adds
+  nothing sexual you didn't write, and writes nothing sexual about anyone who is or may be under 18. The checks behind that aren't perfect.
 - The AI needs a text model on the server (see [Settings](getting-started.md#settings)). Without one, everything but
   **Write prompt** still works.
 

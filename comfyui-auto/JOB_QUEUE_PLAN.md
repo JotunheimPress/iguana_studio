@@ -138,13 +138,16 @@ None.
 - Ticket: #49
 - Done 2026-12-30: the grep finds nothing; `docs/wiki/modes.md` was changed too.
 
-### [ ] S-7: Installed and tried with real jobs
+### [x] S-7: Installed and tried with real jobs
 - **Changes a running service: ask first.** It restarts Iguana, which ends any job running then. Undo: tag the current image
   before building, and start that one again; `data/queue/` is ignored by the old version.
 - Check: on the live page, three small images from one browser and one from a second: the second browser's runs second. Restart
   Iguana with jobs waiting: they run, and the interrupted one says so. `data/queue/` is empty afterwards.
 - Needs: S-6
 - Ticket: #50
+- Done 2026-12-30: installed on the Halo, rollback image `iguana-comfyui:pre-job-queue-2a01791`. FLUX.2 Klein, two
+  browsers: a1 a2 a3 b1 were added and ran a1 b1 a2 a3, never two in ComfyUI. Restarted at step 1 of 60 with two waiting:
+  the running one said so, the other two ran, and `data/queue/` and `data/held/` were empty afterwards.
 
 ## Likely failures
 
@@ -170,3 +173,5 @@ starts, seeing other people's jobs, and a limit on video size.
 - **D-15: The list adapts to its own width, and phone width was not made to work.** The whole page has a fixed
   280 px sidebar and no phone layout, so a phone leaves the list under 100 px; that is a job of its own.
   Checked at 768 px instead. (Claude)
+- **D-16: Who had the last turn is not kept through a restart.** Then the oldest waiting job goes first and turns start
+  afresh. Cost: at most one turn. (Claude)

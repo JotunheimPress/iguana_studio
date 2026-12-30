@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Optional
 
 import client
+from appcode.ui import recipe
 from services import held, joblog, leftovers, waiting
 from workflows import text2img, img2img, video, pulid, kontext, scratch
 
@@ -80,6 +81,8 @@ def _run(entry: dict) -> None:
             workflow = kontext.build(image_path=source, **params)
         else:
             raise ValueError(f"Unknown task: {task}")
+        if record is not None:
+            record["made"] = recipe.read(workflow)      # files, sampler and texts as sent: the page's Details
         workflow = scratch.apply(workflow, job_id)
 
         def on_queued(prompt_id):

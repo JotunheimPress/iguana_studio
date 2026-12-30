@@ -1303,6 +1303,64 @@ async def page_changes_style_with_the_model(ctx, url, server, place):
     await pg.wait_for_selector("#st-boxes", state="hidden")
 
 
+@check(both=True)
+async def page_shows_how_a_picture_was_made(ctx, url, server, place):
+    pg = await page(ctx, url, place=place)
+    await model(pg, SDXL)
+    await pg.select_option("#st-style", STARTER)
+    await pg.fill("#f-extra", "a heron")
+    await pg.click("#top-gen-btn")
+    first, = await saved(pg, 1)
+    meta = await pg.evaluate("n => S.meta(n)", first)
+    seed = str(meta["settings"]["seed"])
+    same((meta["made"]["model"], str(meta["made"]["seed"]), "a heron" in meta["made"]["prompt"]), (SDXL, seed, True), "saved with it")
+    # From the result's menu, then from the viewer, over which it opens.
+    await pg.click(f".output-card[data-file='{first}'] .item-menu-btn")
+    await pg.click("#item-menu [data-act=details]")
+    await pg.wait_for_selector(".sg-window")
+    await pg.click(".ig-modal [data-close]")
+    await open_gallery(pg)
+    await pg.click(".gallery-item >> nth=0 >> .gthumb")
+    await pg.click("#iv [data-act=details]")
+    said = await pg.inner_text(".sg-window")
+    for part in (first, SDXL, "a heron", "Negative prompt", seed, "steps", "sampler", "scheduler", "Street documentary"):
+        same(part.lower() in said.lower(), True, f"{part} in the details")
+    await shot(pg, "details")
+    await pg.set_viewport_size({"width": 390, "height": 780})
+    same(await pg.evaluate("document.querySelector('.ig-modal').scrollWidth <= innerWidth"), True, "fits a phone")
+    await shot(pg, "details-phone")
+    await pg.set_viewport_size({"width": 1400, "height": 900})
+    await pg.keyboard.press("Escape")
+    await pg.wait_for_selector(".sg-window", state="detached")
+    same(await pg.is_visible("#iv"), True, "Esc closed only the details")
+    # The same seed, for a changed prompt; then a new one.
+    for again, want in (("same", seed), ("new", "-1")):
+        if again == "new":
+            await open_gallery(pg)
+            await pg.click(".gallery-item >> nth=0 >> .gthumb")
+        await pg.click("#iv [data-act=details]")
+        await pg.click(f"[data-again={again}]")
+        await pg.wait_for_function("v => document.getElementById('g-seed').value === v", arg=want)
+        same((await pg.is_visible("#iv"), await pg.is_visible("#ctrl-generate"), await pg.input_value("#st-style"), await text(pg, "f-extra")),
+             (False, True, STARTER, "a heron"), f"used again, {again} seed")
+    # One from before the settings were saved tells it by itself, and one that knows nothing says so.
+    graph = {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "old.safetensors"}},
+             "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "an old lighthouse"}},
+             "4": {"class_type": "KSampler", "inputs": {"seed": 77, "steps": 9, "cfg": 5, "positive": ["2", 0], "latent_image": ["5", 0]}}}
+    data = b"prompt\0" + json.dumps(graph).encode()
+    plain = png(50, 40, b"abc")
+    told = plain[:33] + struct.pack(">I", len(data)) + b"tEXt" + data + struct.pack(">I", zlib.crc32(b"tEXt" + data)) + plain[33:]
+    for name, file, words in (("told.png", told, ("old.safetensors", "an old lighthouse", "77", "50 × 40")),
+                              ("plain.png", plain, ("Nothing about how it was made",))):
+        await pg.evaluate("([n, b]) => S.add({name: n}, new Blob([new Uint8Array(b)], {type: 'image/png'}))", [name, list(file)])
+        await open_gallery(pg)
+        await pg.click(f".item-menu-btn[data-name='{name}'] >> visible=true", force=True)
+        await pg.click("#item-menu [data-act=details]")
+        said = await pg.inner_text(".sg-window")
+        same([w for w in words if w not in said] + await pg.locator("[data-again]").all_inner_texts(), [], name)
+        await pg.click(".ig-modal [data-close]")
+
+
 @check()
 async def page_reuses_a_style(ctx, url, server, place):
     pg = await page(ctx, url)
@@ -1623,13 +1681,13 @@ async def page_shows_how_samples_were_made(ctx, url, server, place):
     await pg.click("[data-sg-open=starter-film-still-z-image]")
     r = made["starter-film-still-z-image"]
     said = await pg.text_content(".sg-recipe")
-    same([x for x in (r["prompt"], r["model"], "Z-Image Turbo", "qwen_3_4b.safetensors", "1216 × 832, 8 steps, CFG 1", "20261230", "reads none") if x not in said], [], "the recipe")
+    same([x for x in (r["prompt"], r["model"], "Z-Image Turbo", "qwen_3_4b.safetensors", "1216 × 832, 8 steps, CFG 1", "20261230", "No negative prompt was used") if x not in said], [], "the recipe")
     await pg.click(".sg-text summary")
     await pg.wait_for_timeout(300)
     await shot(pg, "recipe")
     await pg.locator(".sg-recipe").scroll_into_view_if_needed()
     await pg.evaluate("window.got = ''; document.addEventListener('copy', () => { got = String(document.getSelection()) || document.activeElement.value; }); 0")
-    await pg.click("[data-sg-copy]")
+    await pg.click("[aria-label='Copy the prompt']")
     await toast_says(pg, "Copied.")
     same(await pg.evaluate("got"), r["prompt"], "copied")
     await shot(pg, "recipe-more")

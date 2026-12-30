@@ -5,7 +5,8 @@ A record::
 
     {"v": 1, "task": "text2img", "created": 1766500000.0,
      "settings": {...},   # what the server ran with; "seed" is the seed actually used
-     "ui": {"mode": "generate", "values": {id: value}, "loras": [...]}}
+     "ui": {"mode": "generate", "values": {id: value}, "loras": [...]},
+     "made": {...}}       # appcode/ui/recipe.py: what the graph said, added when the job starts
 
 ``ui`` is the page's own control values. The page decides which ids exist, as it does for
 saved prompts; the server only bounds sizes and shapes (`clean_ui`).

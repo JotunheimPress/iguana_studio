@@ -27,10 +27,23 @@ Every result and gallery tile has a **"⋯" menu**:
 | Refine | Opens Refine with this image as the source |
 | Edit | Opens Edit with this image as the source |
 | Animate | Opens Animate with this image as the source |
+| Details | Shows how this was made: model, prompt, settings, seed |
 | Reuse settings | Puts back the prompt and settings this was made with |
 | Delete | Deletes the file, after a confirm |
 
 Refine, Edit and Animate aren't offered on videos.
+
+## Details
+
+**Details**, in the "⋯" menu and in the viewer, shows how a picture or video was made: the model file and the other files it
+needs, LoRAs, the image style and subject, the full prompt and negative as they were sent, size, steps, CFG, sampler,
+scheduler and the seed that was really used. The prompts and the seed have **Copy** buttons.
+
+- **Use again, same seed** fills in the form with all of it. Change the prompt a little and generate: the same seed keeps
+  the new picture close to this one.
+- **Use again, new seed** does the same with the seed on -1, for fresh pictures with the same settings.
+
+A PNG without saved settings still shows what ComfyUI wrote into it, if it did: copy what you need from there.
 
 ## Reuse settings
 
@@ -123,7 +136,7 @@ Clicking a tile or a result opens the full-screen viewer:
 | Delete | Delete this file |
 | Esc | Close |
 
-Refine, Edit, Animate, Reuse settings and Delete are buttons in the viewer too, and the line
+Details, Refine, Edit, Animate, Reuse settings and Delete are buttons in the viewer too, and the line
 under the image shows what made it. Videos play with the usual controls and can't be zoomed.
 
 ## Deleting

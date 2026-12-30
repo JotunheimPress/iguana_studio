@@ -84,7 +84,7 @@ comfyui-auto/
 │   ├── joblog.py        # data/jobs.log: what ran, who asked, how it ended
 │   ├── who.py           # the name a sign-in proxy puts on a request
 │   ├── leftovers.py     # deletes ComfyUI's copy of a video
-│   ├── meta.py          # an output's settings record; reads the old gallery's .meta/
+│   ├── meta.py          # an output's settings record (`made`: appcode/ui/recipe.py's reading of the graph, for Details); reads the old gallery's .meta/
 │   └── vram.py          # the card's GPU memory figures from ComfyUI's /system_stats
 ├── appcode/             # pytincture modules_path — the page
 │   ├── iguana.py        #   the page: generate/upload, and the wiring between the parts
@@ -223,6 +223,9 @@ kept where the browser runs; the server has no gallery.
 - **`bff/writer.py` streams with a heartbeat**, because pytincture ends a plain call after 30 s (35 s in the page).
 - **The user's styles** are in their own IndexedDB `iguana_styles` or `iguana-data/styles.json`. The gallery's database stays at
   version 1, so an older Iguana can still open it. Read them through JSON: Pyodide gives `JsNull` for a null, not None.
+- **`ui/details.py`** draws how a picture was made, for the gallery's Details window and the Styles screen's samples; `MODELS`
+  there names the models with a page. **`ui/recipe.py`** reads a ComfyUI graph for it, on the server for a new job and in the
+  page from an older PNG. A new workflow needs a case in `tests/test_recipe.py`.
 - **`ui/style_guide.py`** is the Styles screen: a card per style, and a window for each with, for a starter, its text and
   `static/samples/*.webp`. `samples.json` there is how each was made,
   read from the originals' ComfyUI metadata; a test fails when a starter's text no longer matches its sample's. A changed starter needs its samples

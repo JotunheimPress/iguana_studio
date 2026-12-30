@@ -135,7 +135,15 @@ class Iguana(MainWindow):
         await self.gallery.load()                # and the header's count
         await self.sidebar.load_saved()
         await self.place.refresh()
-        self.transfer.update(len(self.gallery.items), len(self.sidebar.saved))
+        self.transfer.update(len(self.gallery.items), len(self.sidebar.saved), len(await self._load_styles()))
+
+    async def _load_styles(self) -> list[dict]:
+        try:
+            return await store.styles()
+        except StoreError as exc:
+            if exc.code == "damaged":
+                toast(f"Your image styles could not be read: {exc}", kind="error", timeout_ms=9000)
+            return []
 
     def _tick(self):
         self.check_comfy()

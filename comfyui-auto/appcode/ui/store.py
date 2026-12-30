@@ -1,4 +1,5 @@
-"""The page's side of the store (static/store.js): where the gallery and the saved prompts are.
+"""The page's side of the store (static/store.js): where the gallery, the saved prompts and the
+image styles are.
 
 Thin on purpose: the rules live in store.js, which both places share. Files stay JavaScript
 Blobs and never become Python bytes. Every failure is a StoreError with store.js's `code`.
@@ -7,10 +8,13 @@ Blobs and never become Python bytes. Every failure is a StoreError with store.js
 """
 from __future__ import annotations
 
+import json
+
 import js
 from pyodide.ffi import JsException, to_js
 
 from ui.common import proxy
+from ui.style_doc import StyleError, check
 
 
 class StoreError(Exception):
@@ -20,12 +24,17 @@ class StoreError(Exception):
         self.added = added                       # an import that stopped: how many got in
 
 
-async def _do(promise):
+async def _do_js(promise):
+    """The promise's value as it is, still a JavaScript one."""
     try:
-        r = await promise
+        return await promise
     except JsException as e:
         raise StoreError(str(getattr(e, "code", "") or "failed"), str(getattr(e, "message", e)),
                          getattr(e, "added", 0)) from None
+
+
+async def _do(promise):
+    r = await _do_js(promise)
     if type(r).__name__ in ("JsNull", "JsUndefined"):
         return None
     return r.to_py() if hasattr(r, "to_py") else r        # a Blob comes back as it is
@@ -82,6 +91,24 @@ class Store:
 
     async def remove_prompt(self, name: str) -> None:
         await _do(self._s.removePrompt(name))
+
+    async def styles(self) -> list[dict]:
+        """The user's image styles, by name. One that can't be used is left out, not deleted."""
+        out = []
+        # As JSON: a null would otherwise arrive as JsNull, which is not None.
+        for doc in json.loads(str(js.JSON.stringify(await _do_js(self._s.styles())))):
+            try:
+                out.append(check(doc))
+            except StyleError as exc:
+                js.console.warn(f"[iguana] a style was left out: {exc}")
+        return out
+
+    async def save_style(self, style: dict) -> None:
+        """Adds it, or replaces the one with its id. `style` is a checked one."""
+        await _do(self._s.saveStyle(js.JSON.parse(json.dumps(style))))
+
+    async def remove_style(self, style_id: str) -> None:
+        await _do(self._s.removeStyle(style_id))
 
     async def usage(self) -> dict:
         return await _do(self._s.usage())

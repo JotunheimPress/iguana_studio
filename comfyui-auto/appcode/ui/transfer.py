@@ -17,7 +17,9 @@ from bff.legacy import Legacy
 from ui.common import by_id, esc, proxy, spawn, toast
 from ui.gallery import save_as
 from ui.store import StoreError, js_call, store
+from ui.style_doc import StyleError, check, new_id
 
+STYLE_FILE_MAX = 64 * 1024
 KEY = "iguana.legacy"                    # {asked, items: [names copied], prompts: [names copied]}
 MEDIA = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4")
 
@@ -30,7 +32,7 @@ def buttons_html() -> str:
     return ('<button type="button" class="btn-notice" id="gallery-copy" data-move="copy" hidden>Copy from server</button>'
             '<button type="button" class="btn-notice" id="gallery-import" data-move="pick">Import</button>'
             '<button type="button" class="btn-notice" id="gallery-export" data-move="export" hidden>Export all</button>'
-            '<input type="file" id="import-input" accept=".zip,application/zip" multiple hidden>')
+            '<input type="file" id="import-input" accept=".zip,.json,application/zip,application/json" multiple hidden>')
 
 
 class Transfer:
@@ -70,10 +72,10 @@ class Transfer:
             pass
 
     # --- what is offered ----------------------------------------------------------------
-    def update(self, count: int, prompts: int) -> None:
+    def update(self, count: int, prompts: int, styles: int = 0) -> None:
         usable = self.place.state in ("browser", "folder")
         by_id("gallery-import").hidden = not usable
-        by_id("gallery-export").hidden = self.place.state != "browser" or not (count or prompts)
+        by_id("gallery-export").hidden = self.place.state != "browser" or not (count or prompts or styles)
         by_id("gallery-copy").hidden = not (usable and self.done.get("asked") and (self.items or self.prompts))
 
     def offer(self) -> str:
@@ -150,10 +152,14 @@ class Transfer:
                              if len(parts) > 1 else "to your downloads."), timeout_ms=7000)
 
     async def import_(self, files) -> None:
-        added = skipped = prompts = 0
+        added = skipped = prompts = styles = 0
         for f in files:
             name = str(f.name)
             try:
+                if name.lower().endswith(".json"):
+                    new, was = await self._add_styles([await self._style_in(f)])
+                    styles, skipped = styles + new, skipped + was
+                    continue
                 r = await js_call(getattr(js.window.iguanaZip, "import")(
                     f, self._progress(f"Checking {name}:"), self._progress(f"Importing {name}:")))
             except StoreError as exc:
@@ -161,11 +167,47 @@ class Transfer:
                 raise StoreError(exc.code, f"{name} was not imported: {exc}."
                                  + (f" {plural(so_far, 'item')} had been added before that." if so_far else "")) from None
             added, skipped, prompts = added + r["added"], skipped + r["skipped"], prompts + r["prompts"]
-        self._say(added, prompts, skipped)
+            styles += (await self._add_styles(json.loads(r["styles"]), strict=False))[0]
+        self._say(added, prompts, skipped, styles)
 
     @staticmethod
-    def _say(added: int, prompts: int, skipped: int) -> None:
-        toast(f"Added {plural(added, 'item')}" + (f" and {plural(prompts, 'prompt')}" if prompts else "") + "."
+    async def _style_in(file) -> dict:
+        """The style in a file saved from the style editor."""
+        if file.size > STYLE_FILE_MAX:
+            raise StoreError("bad", "that is not an Iguana image style")
+        try:
+            return json.loads(str(await file.text()))
+        except ValueError:
+            raise StoreError("bad", "that is not an Iguana image style") from None
+
+    @staticmethod
+    async def _add_styles(docs: list, strict: bool = True) -> tuple[int, int]:
+        """(added, already here). One with the id of another style gets an id of its own; one that
+        can't be used is an error, or with `strict` off is passed over."""
+        mine, new, was = {s["id"]: s for s in await store.styles()}, 0, 0
+        for doc in docs:
+            try:
+                style = check(doc)
+            except StyleError as exc:
+                if strict:
+                    raise StoreError("bad", str(exc).rstrip(".")) from None
+                js.console.warn(f"[iguana] a style was not imported: {exc}")
+                continue
+            if any({**s, "id": ""} == {**style, "id": ""} for s in mine.values()):
+                was += 1
+                continue
+            if style["id"] in mine:
+                style["id"] = new_id()
+            await store.save_style(style)
+            mine[style["id"]] = style
+            new += 1
+        return new, was
+
+    @staticmethod
+    def _say(added: int, prompts: int, skipped: int, styles: int = 0) -> None:
+        parts = [plural(n, w) for n, w in ((added, "item"), (prompts, "prompt"), (styles, "style")) if n]
+        said = ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0] if parts else "0 items"
+        toast(f"Added {said}."
               + (f" {skipped} {'was' if skipped == 1 else 'were'} already here." if skipped else ""), timeout_ms=7000)
 
     async def copy(self) -> None:

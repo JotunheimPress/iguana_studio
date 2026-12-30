@@ -92,7 +92,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 - Ticket: #52
 - Done 2026-12-30: pytest tests/test_style_doc.py → 40 new tests passed; the whole suite 429 passed.
 
-### [ ] S-2: Styles kept in the browser or the folder
+### [x] S-2: Styles kept in the browser or the folder
 - Files: `appcode/static/store.js`, `appcode/static/store-folder.js`, `appcode/ui/store.py`, `appcode/ui/transfer.py`, `tests/browser.py`
 - Interfaces: store `styles()`, `saveStyle(doc)`, `removeStyle(id)`; IndexedDB `iguana_styles`, version 1, store `styles` (key `id`; D-14); the
   folder has `iguana-data/styles.json`. An export has `styles.json`; import also takes one style's `.json`.
@@ -101,6 +101,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   gallery's database stays at version 1; an export from before styles still imports; a damaged `styles.json` is never overwritten.
 - Needs: S-1
 - Ticket: #53
+- Done 2026-12-30: tests/browser.py → all checks pass, 5 new ones for styles (both places, move, damaged file, export and import); pytest 429 passed.
 
 ### [ ] S-3: The server writes prompts and styles with the text model
 - Files: `services/writer.py` (new), `appcode/bff/writer.py` (new), `run-podman.sh`, `tests/test_writer.py` (new, with a stand-in for KoboldCPP)

@@ -346,6 +346,26 @@ async def prompts_are_saved_overwritten_and_deleted(ctx, url, pg, place):
 
 
 @check(both=True)
+async def styles_are_kept_changed_and_deleted(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => { const s = (id, name, x) => S.saveStyle({id, name, x});
+        await s('b', 'Zoo', 1); await s('a', 'Ärt', 1); await s('c', 'Art', 1); await s('b', 'Zoo', 2);
+        const list = (await S.styles()).map(q => [q.id, q.name, q.x]);
+        await S.removeStyle('c'); await S.removeStyle('nope');
+        const bad = [await code(s('', 'x')), await code(s('../a', 'x')), await code(s('d', 'x', 'y'.repeat(20001)))];
+        for (let i = 0; i < 198; i++) await s('n' + i, 'n');
+        return [list, bad, await code(s('one-more', 'x')), await code(s('a', 'again')), (await S.styles()).length,
+                (await indexedDB.databases()).map(d => [d.name, d.version]).sort()]; }""")
+    same(r[0], [["c", "Art", 1], ["a", "Ärt", 1], ["b", "Zoo", 2]], "styles")
+    same(r[1:5], [["bad"] * 3, "bad", "ok", 200], "limits")
+    same([d for d in r[5] if d[0] == "iguana_studio"], [["iguana_studio", 1]], "the gallery's database is as it was (D-14)")
+    if place == "browser":
+        await pg.reload()
+        await pg.add_script_tag(url=url + "/istatic/store-folder.js")
+        await pg.add_script_tag(url=url + "/istatic/store.js")
+        same(await pg.evaluate("async () => (await iguanaStore.styles()).length"), 200, "after a reload")
+
+
+@check(both=True)
 async def a_thousand_items_list_quickly(ctx, url, pg, place):
     ms = await pg.evaluate("""async (place) => {
         const b = await png(8, 8, 'red'), bytes = await b.arrayBuffer();
@@ -433,6 +453,24 @@ async def damaged_prompts_are_not_overwritten(ctx, url, pg, place):
         const d = await disk('Iguana Studio', 'iguana-data'); await drop(d, 'prompts.json', '[{"name": "a", ');
         return [await code(S.savePrompt({name: 'b', fields: {}})), await (await (await d.getFileHandle('prompts.json')).getFile()).text()]; }""")
     same(r, ["damaged", '[{"name": "a", '], "prompts.json")
+
+
+@check()
+async def damaged_styles_are_not_overwritten(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => { await S.chooseFolder(); await S.saveStyle({id: 'a', name: 'a'});
+        const d = await disk('Iguana Studio', 'iguana-data'); await drop(d, 'styles.json', '[{"id": "a", ');
+        return [await code(S.saveStyle({id: 'b', name: 'b'})), await (await (await d.getFileHandle('styles.json')).getFile()).text()]; }""")
+    same(r, ["damaged", '[{"id": "a", '], "styles.json")
+
+
+@check()
+async def moving_takes_the_styles_along(ctx, url, pg, place):
+    r = await pg.evaluate("""async () => { const s = (id, x) => S.saveStyle({id, name: id, x}), wait = () => new Promise(ok => setTimeout(ok, 5));
+        await s('old', 1); await s('only', 1); await wait(); await S.chooseFolder(); await s('old', 2);
+        const left = await S.leftInBrowser(); await S.moveToFolder();
+        const got = (await S.styles()).map(q => [q.id, q.x]), after = await S.leftInBrowser(); await S.forgetFolder();
+        return [left, got, after, await S.styles()]; }""")
+    same(r, [2, [["old", 2], ["only", 1]], 0, []], "styles")
 
 
 @check()
@@ -1019,6 +1057,52 @@ async def page_exports_and_imports(ctx, url, server, place):
     await give(two, again)
     await until(two, "async () => (await S.items()).length === 4 && (await S.prompts()).length === 1")
     same(await everything(two), before, "after importing a repacked one")
+    await other.close()
+
+
+STYLE = {"schema": "iguana.image_style", "v": 1, "id": "s1", "name": "<b>Street</b>", "base": "SDXL", "look": "",
+         "medium": "street photograph", "shot": "full body shot", "angle": "", "lens": "35mm lens", "depth": "", "film": "",
+         "setting": "", "lighting": ["overcast light"], "palette": [], "mood": [], "detail": [], "negative": "illustration",
+         "settings": {"width": 832, "height": 1216, "checkpoint": "", "steps": None, "cfg": None}}
+
+
+@check()
+async def page_exports_and_imports_styles(ctx, url, server, place):
+    async def give_style(pg, doc):
+        await pg.evaluate("document.querySelectorAll('.wapyt-toast').forEach(e => e.remove())")
+        await pg.set_input_files("#import-input", [{"name": "s.json", "mimeType": "application/json",
+                                 "buffer": doc if isinstance(doc, bytes) else json.dumps(doc).encode()}])
+    pg = await page(ctx, url)
+    await give_style(pg, STYLE)
+    await toast_says(pg, "Added 1 style.")
+    await give_style(pg, {**STYLE, "id": "another"})
+    await toast_says(pg, "Added 0 items. 1 was already here.")
+    await give_style(pg, {**STYLE, "name": "Changed"})                             # its id is taken: a new one
+    await toast_says(pg, "Added 1 style.")
+    styles = await pg.evaluate("S.styles()")
+    same(sorted(s["name"] for s in styles), ["<b>Street</b>", "Changed"], "styles")
+    same(len({s["id"] for s in styles}), 2, "ids")
+    for bad, why in (({**STYLE, "shot": "x" * 301}, "Shot is too long"), (b"[1", "not an Iguana image style"),
+                     ({"schema": "npc_maker.portrait_template"}, "not an Iguana image style"), (b" " * 70_000, "not an Iguana image style")):
+        await give_style(pg, bad)
+        await toast_says(pg, why)
+    await pg.wait_for_function("!document.getElementById('gallery-export').hidden")  # styles alone can be exported
+    one, = await exported(pg)
+    with zipfile.ZipFile(one) as z:
+        same(sorted(z.namelist()), ["iguana.json", "styles.json"], "names")
+    other = await ctx.browser.new_context()
+    two = await page(other, url, place="folder")
+    await give(two, one)
+    await toast_says(two, "Added 2 styles.")
+    same(await two.evaluate("S.styles()"), styles, "after the import")
+    # An export from before there were styles, and one with a style that can't be used among good ones.
+    mixed = Path(server.dir) / "mixed.zip"
+    with zipfile.ZipFile(one) as a, zipfile.ZipFile(mixed, "w") as b:
+        b.writestr("iguana.json", a.read("iguana.json"))
+        b.writestr("styles.json", json.dumps([{**STYLE, "base": "SD9"}, {**STYLE, "id": "s9", "name": "Third"}]))
+    await give(two, mixed)
+    await toast_says(two, "Added 1 style.")
+    same(len(await two.evaluate("S.styles()")), 3, "the good one was added")
     await other.close()
 
 

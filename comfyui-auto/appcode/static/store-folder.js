@@ -4,13 +4,14 @@
      Iguana Studio/<name>                              the images and videos
      Iguana Studio/iguana-data/settings/<name>.json    each one's record
      Iguana Studio/iguana-data/prompts.json            saved prompts
+     Iguana Studio/iguana-data/styles.json             image styles
 
    The folder is the truth: whatever images and videos are in it are the gallery, whoever put
    them there. Anything else in it is never touched. `seen` (IndexedDB) only saves reading
    every record again; it can be lost. */
 "use strict";
 window.iguanaFolder = (dir, { StoreError, typeOf, sameBytes, numbered, get, put }) => {
-  const DATA = "iguana-data", PROMPTS = "prompts.json";
+  const DATA = "iguana-data", PROMPTS = "prompts.json", STYLES = "styles.json";
   const none = e => { if (e?.name === "NotFoundError") return null; throw e; };
   const locked = fn => navigator.locks.request("iguana-folder", fn);
 
@@ -44,15 +45,21 @@ window.iguanaFolder = (dir, { StoreError, typeOf, sameBytes, numbered, get, put 
     const rec = file ? await json(file) : null;
     return rec && typeof rec === "object" ? rec : null;
   }
-  async function readPrompts() {
-    const d = await data(false), file = d && await fileIn(d, PROMPTS);
+  /* A list kept in one file; one that can't be read is never written over. */
+  async function readList(name, valid) {
+    const d = await data(false), file = d && await fileIn(d, name);
     if (!file) return [];
     const all = await json(file);
-    if (!Array.isArray(all)) throw new StoreError("damaged", `${DATA}/${PROMPTS} can't be read`);
-    return all.filter(p => p && typeof p.name === "string" && p.fields);
+    if (!Array.isArray(all)) throw new StoreError("damaged", `${DATA}/${name} can't be read`);
+    return all.filter(valid);
   }
-  const editPrompts = edit => locked(async () =>
-    write(await data(true), PROMPTS, JSON.stringify(edit(await readPrompts()), null, 1)));
+  const editList = async (name, valid, edit) =>
+    write(await data(true), name, JSON.stringify(edit(await readList(name, valid)), null, 1));
+  const isPrompt = p => p && typeof p.name === "string" && p.fields;
+  const readPrompts = () => readList(PROMPTS, isPrompt);
+  const isStyle = r => r && typeof r.id === "string" && r.style && typeof r.style === "object";
+  const editPrompts = edit => locked(() => editList(PROMPTS, isPrompt, edit));
+  const editStyles = edit => locked(() => editList(STYLES, isStyle, edit));
 
   return {
     place: "folder",
@@ -111,5 +118,8 @@ window.iguanaFolder = (dir, { StoreError, typeOf, sameBytes, numbered, get, put 
     prompts: readPrompts,
     savePrompt: p => editPrompts(all => [...all.filter(q => q.name !== p.name), p]),
     removePrompt: name => editPrompts(all => all.filter(q => q.name !== name)),
+    styles: () => readList(STYLES, isStyle),
+    saveStyle: r => editStyles(all => [...all.filter(q => q.id !== r.id), r]),
+    removeStyle: id => editStyles(all => all.filter(q => q.id !== id)),
   };
 };

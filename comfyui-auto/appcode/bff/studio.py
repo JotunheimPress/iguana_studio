@@ -119,8 +119,7 @@ class Studio:
         if params.get("checkpoint"):
             f["checkpoint"] = params["checkpoint"]          # Person's default, when none was sent
         job_id = jobs.new_id()
-        single = paths[0] if task != "pulid" and paths else None
-        jobs.start(job_id, task, params, single, paths if task == "pulid" else None,
+        jobs.start(job_id, task, params, paths if task not in ("text2img", "video") else [],
                    record=meta.record(task, f, ui), by=who.name())
         return {"ok": True, "job_id": job_id}
 

@@ -170,7 +170,7 @@ def ended(monkeypatch, error, refuse=None, queued=True):
     monkeypatch.setattr(client, "cancel", cancel)
     monkeypatch.setattr(jobs.video, "build_t2v", lambda **kw: {})
     job_id = jobs.new_id()
-    jobs._run(job_id, "video", {"width": 1280, "height": 704, "length": 81, "steps": 30, "prompt": "SECRETWORDS"}, by="wren")
+    jobs._run(jobs._keep(job_id, "video", {"width": 1280, "height": 704, "length": 81, "steps": 30, "prompt": "SECRETWORDS"}, by="wren"))
     return jobs.view(job_id), told, [json.loads(x) for x in joblog.PATH.read_text().splitlines()]
 
 
@@ -203,7 +203,7 @@ def test_the_log_says_who_and_what_and_never_the_prompt(monkeypatch):
     assert {k: log[0][k] for k in ("task", "by", "width", "height", "length", "steps")} == {
         "task": "video", "by": "wren", "width": 1280, "height": 704, "length": 81, "steps": 30}
     assert "SECRETWORDS" not in joblog.PATH.read_text()
-    assert "wren" not in json.dumps(v) and "gave_up" not in v              # the page isn't told
+    assert "wren" not in json.dumps(v) and v["title"] == "SECRETWORDS" and "gave_up" not in v              # the page isn't told
 
 
 def test_a_log_that_cannot_be_written_stops_nothing(monkeypatch, tmp_path):

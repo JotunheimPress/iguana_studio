@@ -39,7 +39,7 @@ def make(monkeypatch):
         monkeypatch.setattr(client, "run_workflow", run)
         monkeypatch.setattr(jobs.text2img, "build", lambda **kw: {})
         job_id = jobs.new_id()
-        jobs._run(job_id, task, {}, record=META)
+        jobs._run(jobs._keep(job_id, task, {}, record=META))
         return job_id
     return run_job
 

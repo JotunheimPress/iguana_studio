@@ -207,5 +207,6 @@ if __name__ == "__main__":
 
     TEMP_DIR.mkdir(exist_ok=True)
     held.start_sweeper(on_expired=jobs.forget)
+    jobs.start_worker()
     print(f"\n  Iguana Studio → http://localhost:{PORT}/\n")
     uvicorn.run(app, host=HOST, port=PORT)

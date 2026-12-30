@@ -85,7 +85,7 @@ None.
 - Ticket: #45
 - Done 2026-12-30: pytest tests → 352 passed (22 new in test_waiting.py).
 
-### [ ] S-3: One worker runs the queue, and a restart picks it up
+### [x] S-3: One worker runs the queue, and a restart picks it up
 - Files: `services/jobs.py`, `service.py`, `services/vram.py`, `tests/test_queue.py` (new), existing job tests
 - Interfaces: `jobs.start(..., person, browser)` adds to the queue; it raises `jobs.QueueFull` at the limit, checked
   and added under one lock. `jobs.start_worker()` recovers, then starts the thread; called only from `service.py`'s main
@@ -99,6 +99,7 @@ None.
   ComfyUI down and back; cancel racing the worker's pick; an unexpected exception in one job doesn't end the worker.
 - Needs: S-1, S-2
 - Ticket: #46
+- Done 2026-12-30: pytest tests → 368 passed (16 new in test_queue.py), 30 runs in a row; tests/browser.py → PASS, 54 checks.
 
 ### [ ] S-4: The server's side of the page: adding, the limit, one stream
 - Files: `appcode/bff/studio.py`, `run-podman.sh` (passes `IGUANA_QUEUE_LIMIT` when set), `tests/test_queue.py`, `tests/test_run_podman.py`

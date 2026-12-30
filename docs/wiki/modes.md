@@ -16,7 +16,7 @@ remembers its own settings.
 Any result can be sent straight into Refine, Edit or Animate from its "⋯" menu (see
 [Results and the gallery](gallery.md)).
 
-## Stopping a job
+## Several jobs, and stopping one
 
 You can press Generate again while a job runs: each press adds a job, with the settings as they are at that moment,
 to a list above the results. The running one shows the step and the time left; the others say how many jobs are ahead

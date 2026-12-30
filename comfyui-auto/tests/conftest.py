@@ -18,6 +18,12 @@ def held_root(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _no_text_model(monkeypatch):
+    """No test reaches the machine's own text model."""
+    monkeypatch.setenv("IGUANA_TEXT_URL", "")
+
+
+@pytest.fixture(autouse=True)
 def _job_log(tmp_path, monkeypatch):
     """The tests' jobs are not written into the app's own log."""
     from services import joblog

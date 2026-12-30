@@ -69,6 +69,17 @@ def test_passes_the_queue_limit_when_set(env):
     assert args[args.index("IGUANA_QUEUE_LIMIT=3") - 1] == "-e"
 
 
+def test_passes_the_text_models_address_when_set(env):
+    app, _root, e, log = env
+    e.pop("IGUANA_TEXT_URL", None)
+    assert run(app, e).returncode == 0
+    assert "IGUANA_TEXT_URL" not in log.read_text()
+    for value in ("http://other:5001", ""):                 # empty turns writing with AI off
+        assert run(app, {**e, "IGUANA_TEXT_URL": value}).returncode == 0
+        args = log.read_text().splitlines()
+        assert args[args.index(f"IGUANA_TEXT_URL={value}") - 1] == "-e"
+
+
 def test_mounts_only_comfyuis_iguana_folder(env, tmp_path):
     app, _root, e, log = env
     assert run(app, e).returncode == 0                  # no ComfyUI here: no mount, and it still starts

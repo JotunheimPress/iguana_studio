@@ -103,7 +103,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 - Ticket: #53
 - Done 2026-12-30: tests/browser.py → all checks pass, 5 new ones for styles (both places, move, damaged file, export and import); pytest 429 passed.
 
-### [ ] S-3: The server writes prompts and styles with the text model
+### [x] S-3: The server writes prompts and styles with the text model
 - Files: `services/writer.py` (new), `appcode/bff/writer.py` (new), `run-podman.sh`, `tests/test_writer.py` (new, with a stand-in for KoboldCPP)
 - Interfaces: BFF `Writer.status() -> {"ok", "running", "model"}`; `write(subject, style, extras, checkpoint) -> {"ok", "prompt", "negative", "by": "ai"|"simple",
   "note"}`; `make(description, base) -> {"ok", "style"}`; `adapt(style, base) -> {"ok", "style"}`. All answers pass `style_doc.check`.
@@ -115,6 +115,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   an artist's name goes unless the user wrote it; too-long fields are cut; down, slow and busy give a plain message and the simple prompt.
 - Needs: S-1
 - Ticket: #54
+- Done 2026-12-30: pytest → 460 passed, 31 of them new (stand-in for KoboldCPP: good, wrapped, bad, slow, busy, down and off). Not yet tried on the real model: that is S-6.
 
 ### [ ] S-4: Pick a style, type a subject, read the prompt
 - Files: `appcode/ui/styles.py` (new), `appcode/ui/sidebar.py`, `appcode/ui/panels.py`, `appcode/iguana.py`, `appcode/static/iguana.css`,
@@ -182,3 +183,10 @@ for each style; stopping the text model halfway; several prompts to choose from.
 
 - **D-18: "Full body" under Focus sets the shot,** though D-3 adds Focus to the subject. Added to a style's close-up it would fight it
   (likely failure 5). A framing picked under Camera wins over it. Cost if wrong: one dropdown value acts on the style instead of the subject. (Claude)
+- **D-19: Two of D-9's rules are also checked by code,** with word lists: an answer with sexual words the user didn't write is not used, and
+  nothing is written when words for someone under 18 and sexual words come together, in the request or in the answer. The loaded model is an
+  uncensored one, so asking it isn't enough. Cost if wrong: a harmless mix of words is refused, and the user writes that prompt themselves. (Claude)
+- **D-20: A style made by the AI gets a portrait, landscape or square size,** from what the AI says of the format; the sizes are Iguana's.
+  Cost if wrong: the user changes two numbers. (Claude)
+- **D-21: Copying a style to another model type works without the AI too,** word for word, and says so. The words suit any type; only the
+  template around them differs. Cost if wrong: none. (Claude)

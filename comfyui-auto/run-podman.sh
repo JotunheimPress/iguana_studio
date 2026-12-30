@@ -114,6 +114,7 @@ podman run -d \
   -v "$SCRIPT_DIR/data:/app/data:z" \
   ${VIDEO_ARGS[@]+"${VIDEO_ARGS[@]}"} \
   ${IGUANA_QUEUE_LIMIT:+-e "IGUANA_QUEUE_LIMIT=$IGUANA_QUEUE_LIMIT"} \
+  ${IGUANA_TEXT_URL+-e "IGUANA_TEXT_URL=$IGUANA_TEXT_URL"} \
   "$IMAGE"
 
 echo ""

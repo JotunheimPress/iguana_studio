@@ -137,10 +137,6 @@ class Studio:
         try:
             jobs.start(job_id, task, params, paths if task not in ("text2img", "video") else [],
                        record=meta.record(task, f, ui), by=who.name(), person=who.person(browser), browser=browser)
-        except jobs.QueueFull:
-            n = f"{jobs.LIMIT} job{'' if jobs.LIMIT == 1 else 's'}"
-            return {"ok": False, "error": f"You have {n} in the queue already. "
-                                          "Wait for one to finish, or cancel one."}
         except OSError as exc:
             return {"ok": False, "error": f"The server could not queue this job: {exc.strerror or exc}."}
         return {"ok": True, "job_id": job_id}

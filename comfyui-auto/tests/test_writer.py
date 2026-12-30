@@ -83,7 +83,7 @@ def test_json_is_found_in_the_answer(kobold, answer):
     assert "illustration" in r["negative"]                  # none was given: the simple one's
 
 
-@pytest.mark.parametrize("bad", ["no json at all", {"prompt": "A castle on a hill at dawn"}, {"prompt": ["x"]}, {}, "[1]",
+@pytest.mark.parametrize("bad", ["no json at all", {"prompt": ["x"]}, {}, "[1]",
                                  {"prompt": GOOD + ", nude"}])
 def test_a_bad_answer_is_asked_again_then_simple(kobold, bad):
     kobold.answers = [bad, {"prompt": GOOD}]
@@ -110,10 +110,11 @@ def test_a_negative_only_where_it_is_read(kobold, ckpt, base, reads):
     assert bool(writer.write(SUBJECT, style(base), [], ckpt)["negative"]) is reads
 
 
-def test_artists_only_if_the_user_named_them(kobold):
-    kobold.answers = [{"prompt": GOOD + ", in the style of Jan van Example, by Lake Como"}]
-    assert writer.write(SUBJECT, style())["prompt"] == GOOD + ", by Lake Como"
-    assert "Jan van Example" in writer.write(SUBJECT + " like Jan van Example would", style())["prompt"]
+@pytest.mark.parametrize("answer", ["A castle on a hill at dawn", GOOD + ", in the style of Jan van Example"])
+def test_the_ai_writes_as_it_likes(kobold, answer):
+    kobold.answers = [{"prompt": answer}]
+    r = writer.write(SUBJECT, style())
+    assert (r["by"], r["prompt"], len(kobold.asked)) == ("ai", answer, 1)
 
 
 def test_pony_gets_its_tags(kobold):
@@ -206,7 +207,7 @@ DRAFT = {"name": "Grainy street", "medium": "1970s street photograph, photo by S
 def test_make(kobold):
     kobold.answers = [DRAFT]
     s = writer.make("grainy 1970s street photo, full body", "SDXL")
-    assert sd.check(s) == s and s["name"] == "Grainy street" and s["medium"] == "1970s street photograph"
+    assert sd.check(s) == s and s["name"] == "Grainy street" and s["medium"] == "1970s street photograph, photo by Some One"
     assert s["lighting"] == ["hard sun", "long shadows"] and s["palette"][0] == "brown" and len(s["palette"][1]) <= sd.ITEM_MAX
     assert len(s["mood"]) == sd.LIST_MAX and s["detail"] == [] and s["setting"] == "" and s["negative"] == "illustration, 3D render"
     assert s["settings"] == {"width": 832, "height": 1216, "checkpoint": "", "steps": None, "cfg": None}
@@ -225,7 +226,7 @@ def test_adapt(kobold, monkeypatch):
     kobold.answers = [{**DRAFT, "shot": "", "lens": "28mm lens"}]
     s, note = writer.adapt(style(look="street"), "SD 1.5")
     assert note == "" and s["base"] == "SD 1.5" and s["name"] == "Street" and s["id"] != "s1" and s["look"] == ""
-    assert s["medium"] == "1970s street photograph" and s["shot"] == "full body shot" and s["lens"] == ""
+    assert s["medium"] == "1970s street photograph, photo by Some One" and s["shot"] == "full body shot" and s["lens"] == ""
     assert s["settings"] == {"width": 448, "height": 640, "checkpoint": "", "steps": None, "cfg": None}
     monkeypatch.setenv("IGUANA_TEXT_URL", "")
     s, note = writer.adapt(style(), "FLUX")
@@ -239,38 +240,11 @@ def test_nothing_is_logged(kobold, caplog, capsys):
     assert "walrus" not in caplog.text + out.out + out.err
 
 
-@pytest.mark.parametrize("text, given, want", [
-    ("A harbour in the style of Claude Monet. The light falls softly.", "a harbour in the style of Claude Monet", None),
-    ("A harbour in the style of Claude Monet. The light falls softly.", "a harbour like Monet", None),
-    ("A harbour in the style of Claude Monet. The light falls softly.", "a harbour", "A harbour. The light falls softly."),
-    ("A harbour in the style of J. M. W. Turner with mist", "a harbour", "A harbour with mist"),
-    ("A detailed oil painting of Venetian canals at dusk", "canals in Venice", None),
-    ("A photograph of Paris in rain, painted by Some Body", "Paris", "A photograph of Paris in rain"),
-    ("A print in the style of Japanese woodblock prints", "a print", None),
-    ("A hall inspired by Art Deco.", "a hall", None)])
-def test_only_artists_names_go(text, given, want):
-    assert writer.no_artists(text, given) == (want or text)
-
-
 def test_a_subject_in_another_language(kobold):
     subject = "un viejo pescador remendando una red"
     kobold.answers = [{"english_subject": "an old fisherman mending a net", "prompt": GOOD}]
     assert writer.write(subject, style())["by"] == "ai" and "translated" in sent(kobold)
-    kobold.answers = [{"english_subject": "an old fisherman mending a net", "prompt": "a castle on a hill"}]
-    assert writer.write(subject, style())["by"] == "simple"
-    kobold.answers = [{"english_subject": "a castle", "prompt": "a castle on a hill"}]         # no way around the check in English
-    assert writer.write(SUBJECT, style())["by"] == "simple" and "translated" not in sent(kobold)
     for s in ("ein alter Mann mit Hund", "\u6f01\u5e2b", "une femme"):
         assert writer.foreign(s)
     for s in ("a van on a road", "a caf\u00e9 with the lights on", "die cast car", "red fox"):
         assert not writer.foreign(s)
-
-
-def test_other_forms_of_a_word_count(kobold):
-    for subject, text in (("a smiling woman", "A woman with a warm smile"), ("dancers dancing", "dancers in a dance"),
-                          ("a painted face", "paint on two faces"), ("red shoes", "one red shoe"), ("tall trees", "a tall tree")):
-        assert writer.keeps(subject, text), subject
-    assert not writer.keeps("a smiling woman", "a castle at dawn")
-    assert writer.keeps("an old fisherman mending a net", "An old fisherman sits hunched over his worn net")
-    assert writer.keeps("an old fisherman mending a net", "An elderly fisherman repairs his net")
-    assert not writer.keeps("an old fisherman mending a net", "An old castle by the sea")

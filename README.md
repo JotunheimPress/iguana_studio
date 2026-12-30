@@ -28,7 +28,7 @@ is [`docs/wiki/`](docs/wiki/README.md).
 Any result can be sent straight into Refine, Edit or Animate.
 
 **Keep pressing Generate.** Each press adds a job to a list, where you can cancel any of them. The server runs one
-at a time, and people sharing it take turns, so nobody waits for all of someone else's ten.
+at a time, and people sharing it take turns, so nobody waits for all of someone else's. There is no limit on how many you add.
 
 The form is prompt-first: you write the subject, and the dropdowns (art style, setting,
 lighting, camera, clothing, pose, focus, expression, eye colour) only *add* to it. All are off by
@@ -108,7 +108,6 @@ reaching it through your browser. `run-podman.sh` works those out at start, and
 | `COMFY_PORT` | `8188` | ComfyUI's port |
 | `PORT` | `7862` | The port the GUI listens on |
 | `IGUANA_ALLOWED_HOSTS` | set by `run-podman.sh` | Extra host names the GUI answers to |
-| `IGUANA_QUEUE_LIMIT` | `10` | How many unfinished jobs one person can have. `0`: no limit |
 | `IGUANA_TEXT_URL` | `http://koboldcpp:5001` | The KoboldCPP text model that writes prompts and image styles. Empty: off |
 | `JOTUNHEIM_USER_ROOT` | `~/jotunheimPress` | Where the command line saves, and where the old server gallery is: `iguana_studio/gallery/` in it |
 | `COMFYUI_STATE` | `../../ComfyUI` | ComfyUI's folder. Its `output/iguana` is mounted so that ComfyUI's copy of a video can be deleted |

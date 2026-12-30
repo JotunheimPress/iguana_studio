@@ -37,7 +37,7 @@ class FakeComfy:
             raise self.cancel_error
         self.cancelled.append(prompt_id)
 
-    def run_workflow(self, workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None, discard=None, stall=None):
+    def run_workflow(self, workflow, save_dir, on_progress, on_queued, should_stop, rename=None, discard=None):
         assert self.queue.wait(5)
         if should_stop():
             raise client.Cancelled("not queued")
@@ -108,11 +108,11 @@ def test_cancel_lands_as_the_job_is_queued(comfy, monkeypatch):
     must cancel the job that got through."""
     real, ids = comfy.run_workflow, []
 
-    def run(workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None, discard=None, stall=None):
+    def run(workflow, save_dir, on_progress, on_queued, should_stop, rename=None, discard=None):
         def queued(pid):
             jobs.JOBS[ids[0]]["cancel"] = True
             on_queued(pid)
-        return real(workflow, save_dir, timeout, on_progress, queued, should_stop)
+        return real(workflow, save_dir, on_progress, queued, should_stop)
 
     monkeypatch.setattr(client, "run_workflow", run)   # before the job's thread calls it
     ids.append(jobs.new_id())
@@ -161,7 +161,7 @@ def test_unknown_job():
 
 def test_an_error_after_a_cancel_is_a_cancel(comfy, monkeypatch):
     """An interrupted run can come back from ComfyUI as a failed workflow."""
-    def run(workflow, save_dir, timeout, on_progress, on_queued, should_stop, rename=None, discard=None, stall=None):
+    def run(workflow, save_dir, on_progress, on_queued, should_stop, rename=None, discard=None):
         on_queued("p-1")
         while not should_stop():
             time.sleep(0.01)
@@ -203,7 +203,7 @@ def test_waiting_for_a_deleted_job_stops(monkeypatch):
     monkeypatch.setattr(client.requests, "get", lambda url, **kw: Resp({}))
     polls = []
     with pytest.raises(client.Cancelled):
-        client.wait_for_completion("p-9", timeout=5, poll_interval=0.01,
+        client.wait_for_completion("p-9", poll_interval=0.01,
                                    should_stop=lambda: polls.append(1) or len(polls) > 2)
 
 

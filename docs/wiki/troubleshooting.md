@@ -43,7 +43,8 @@ The server makes one thing at a time. "Waiting · 3 jobs ahead" counts everyone'
 turns, one job each, so the number can go up when someone new adds a job. "Waiting for ComfyUI" means ComfyUI is
 not running: the jobs start by themselves once it is.
 
-One person can have 10 unfinished jobs. Whoever runs the server can change that with `IGUANA_QUEUE_LIMIT`.
+There is no limit on how many jobs you add or how long one takes. If a job hangs, everything behind it waits: press
+**Cancel** on it.
 
 ## Iguana Studio restarted while I had jobs
 

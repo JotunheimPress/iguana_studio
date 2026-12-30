@@ -108,7 +108,7 @@ def cmd_video(args):
 
     # Matches the web app's VIDEO_TIMEOUT: a long clip that finished but got reported as
     # a timeout would burn the GPU time and throw the result away.
-    paths = client.run_workflow(workflow, save_dir=userdata.ensure_gallery(), timeout=1800)
+    paths = client.run_workflow(workflow, save_dir=userdata.ensure_gallery())
     print(f"\nDone! {len(paths)} video(s) saved to: {userdata.gallery_dir()}")
 
 

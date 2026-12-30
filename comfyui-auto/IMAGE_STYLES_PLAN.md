@@ -142,7 +142,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 - Ticket: #56
 - Done 2026-12-30: tests/browser.py → all checks pass, 1 new one for the editor; pytest 461 passed; screenshots looked at, also at phone width.
 
-### [ ] S-6: The starters, judged on real pictures
+### [x] S-6: The starters, judged on real pictures
 - **Uses the graphics card and the text model: ask first,** and at a time the user picks. Nothing to undo.
 - Files: `styles/starters.json`
 - Values: eight looks, each written for FLUX.2, Z-Image, FLUX and SDXL: Editorial portrait (head and shoulders, 85mm), Full-body fashion
@@ -153,6 +153,18 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   without the AI's part of the negative. Times written down.
 - Needs: S-5
 - Ticket: #57
+- Done 2026-12-30: 73 pictures without errors, all 17 prompts written by the AI; the user looked through them: "those are excellent". Times and findings are in the plan.
+
+### [ ] S-9: A style guide in the app
+- Added 2026-12-30 at the user's request ("add this to the app as a user reference and summarize each style as a guide"). Built before S-7 is ticked.
+- Files: `appcode/ui/style_guide.py` (new), `appcode/static/samples/*.webp` (S-6's pictures, made smaller), `appcode/ui/styles.py`, `appcode/ui/common.py`,
+  `appcode/static/iguana.css`, `tests/test_style_doc.py`, `tests/browser.py`, `docs/wiki/prompts.md`
+- Values: a "Guide" button by the style list opens it. For each starter: a summary, what it is good for, a tip, its shot, lens and light, the subject used,
+  a picture for each model type with the picked model's marked, and "Use this style". Below, three subjects as the simple version and as the AI's,
+  on FLUX.2 and SDXL. Pictures load as they are scrolled to, 3 MB at most in all.
+- Check: a test that every look has a text and every picture is there; `tests/browser.py`: open it, use a style from it, close it; at phone width; screenshots looked at.
+- Needs: S-6
+- Ticket: #60
 
 ### [ ] S-7: Documentation
 - Files: `README.md`, `CLAUDE.md` (with "a new model type needs" gaining D-6's record), `docs/wiki/prompts.md`, `docs/wiki/modes.md`, `docs/wiki/models.md`,
@@ -203,6 +215,6 @@ for each style; stopping the text model halfway; several prompts to choose from.
 - **D-26: Styles and the AI say how light falls, and name no equipment; the painted look says "illustration", not "book cover".** Found in S-6: the
   lamp and gibberish titles were drawn. Cost if wrong: none. (Claude)
 
-S-6 so far (2026-12-30): 73 pictures drawn without errors, 16 of them again after D-26, which removed the lamps and titles. All 12 prompts in the
-last wording were the AI's at the first try, 10 to 14 s each; a style took 20 s. A picture took about 11 s on FLUX.2 Klein, 24 s on Z-Image Turbo
-and FLUX.1 schnell, 34 s on Juggernaut XL. The AI's part of the negative changed little on SDXL in these five. Waits for the user's judgement (Q-1).
+S-6 so far (2026-12-30): 73 pictures drawn without errors, 16 of them again after D-26, which removed the lamps and titles. All 17 prompts were
+the AI's, none the simple version, 10 to 14 s each; a style took 20 s. A picture took about 11 s on FLUX.2 Klein, 24 s on Z-Image Turbo
+and FLUX.1 schnell, 34 s on Juggernaut XL. The AI's part of the negative changed little on SDXL in these five. The user judged them on 2026-12-30: "those are excellent" (Q-1).

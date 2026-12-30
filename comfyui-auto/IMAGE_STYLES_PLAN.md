@@ -73,7 +73,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
 
 ## Steps
 
-### [ ] S-1: What a style is, and the simple prompt made from one
+### [x] S-1: What a style is, and the simple prompt made from one
 - Files: `appcode/ui/style_doc.py` (new; nothing browser-only in it, so the server uses it too), `tests/test_style_doc.py` (new)
 - Interfaces: `check(doc) -> doc` or `StyleError(field, message)`; `TYPES[base]` (D-6); `compile(subject, style, extras, checkpoint)
   -> {"positive", "negative"}`; `overrides(fields) -> (style changes, extras)` for D-3. A style:
@@ -90,6 +90,7 @@ It takes NPC Maker's portrait styles as its example, but for any picture and any
   the files that read one (D-17), with nothing in it that the prompt asks for (D-16).
 - Needs: nothing
 - Ticket: #52
+- Done 2026-12-30: pytest tests/test_style_doc.py → 40 new tests passed; the whole suite 429 passed.
 
 ### [ ] S-2: Styles kept in the browser or the folder
 - Files: `appcode/static/store.js`, `appcode/static/store-folder.js`, `appcode/ui/store.py`, `appcode/ui/transfer.py`, `tests/browser.py`
@@ -177,3 +178,6 @@ Refine, Person, Edit and Animate; styles from an example picture; the content hu
 for each style; stopping the text model halfway; several prompts to choose from.
 
 ## Decided while building
+
+- **D-18: "Full body" under Focus sets the shot,** though D-3 adds Focus to the subject. Added to a style's close-up it would fight it
+  (likely failure 5). A framing picked under Camera wins over it. Cost if wrong: one dropdown value acts on the style instead of the subject. (Claude)
